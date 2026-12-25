@@ -298,10 +298,16 @@ phrase_append 4156 {
 1. Set up questkit (`python qk.py setup`, then `python qk.py build`).
 2. Read `<game>\Data\HARDLIFE\Quests\questkit_installed.json`. If it exists, fixes are already installed:
    find out which, and include them in the build list so they are not lost.
-3. From the questkit folder (use the real path to the `.e1plus`; drop the blast fix if not installed):
+3. While still in this repo's root, record where the fix is, then go to the questkit folder:
 
 ```powershell
-python -c "import qkfix,qkinstall; r=qkfix.build_fixes(files=['fixes/blasts-only-at-base.e1plus', r'..\mapkit-repo\questfix\mapkit-shanty.e1plus']); print(r); assert r['built']; qkinstall.install('HardLife', r['output'])"
+$env:MAPKIT_FIX = (Resolve-Path questfix\mapkit-shanty.e1plus).Path
+```
+
+4. From the questkit folder (drop the blast fix if not installed):
+
+```powershell
+python -c "import qkfix,qkinstall; r=qkfix.build_fixes(files=['fixes/blasts-only-at-base.e1plus', __import__('os').environ['MAPKIT_FIX']]); print(r); assert r['built']; qkinstall.install('HardLife', r['output'])"
 ```
 
 Expected: `changed_phrases` contains 4156, `warnings` is empty, `built` is true.
