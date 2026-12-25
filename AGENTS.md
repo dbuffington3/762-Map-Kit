@@ -21,6 +21,8 @@ The worked example is **Shanty Town** (`mapkit_shanty`), generated entirely by t
 6. Loading a save or entering a sector takes about **20 seconds**. Wait that long, look, then wait a
    little more only if needed.
 
+For a new map from a layout file (geometry, lighting, walking grid in one command) start with `docs/KIT.md`.
+
 ## 1. State of the work
 
 | Capability | State |

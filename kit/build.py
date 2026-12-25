@@ -1,0 +1,339 @@
+"""Turn a layout file into level compiler source: geometry, walking grid, turn points, lamps, minimap.
+
+python build.py <layout.json> <work dir>      writes <work>/src and, for the ground blend, <work>/media
+
+See layouts/village.json for the format.  Coordinates are metres from the middle of the map, x east, z north;
+"yaw" is in degrees, 0 facing north (a house's front door), 90 facing east.
+"""
+import collections
+import json
+import math
+import os
+import random
+import struct
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, '..', 'scripts')]
+import assets
+import gamemodels
+import images
+import terrain as land
+import walk
+
+# where the middle of the map sits in the game's world (the squad arrives there when the sector has no
+# entry points of its own)
+CX, GROUND, CZ = -82.0, -8.2, -98.0
+TEXTURES = {'flat': 'ground_dirt_j03', 'grass': 'ground_grass_j13', 'rock': 'ground_stone@rock002j'}
+BLEND = ['ground_grass_j13', 'ground_sand_j03', 'ground_dirt_j03']      # jungle floor, packed earth, dark soil
+
+
+def move(p):
+    return p[0] + CX, p[1] + GROUND, p[2] + CZ
+
+
+def put(root, name, data):
+    path = os.path.join(root, name)
+    os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+    with open(path, 'wb') as f:
+        f.write(data if isinstance(data, bytes) else data.replace('\n', '\r\n').encode('cp1251'))
+
+
+# ------------------------------------------------------------------------------------------- placing
+def footprint_of(piece):
+    if piece.footprint:
+        return piece.footprint
+    lo, hi = piece.bounds()
+    return lo[0], lo[2], hi[0], hi[2]
+
+
+def place_all(layout, ground, rng):
+    """Returns the placed pieces: [(piece, is building)]."""
+    wanted = []
+    for item in layout.get('place', []):
+        function = assets.ASSETS[item['asset']]
+        local = function(random.Random(rng.randrange(1 << 30)), **item.get('options', {}))
+        wanted.append((local, item['at'][0], item['at'][1], math.radians(item.get('yaw', 0))))
+    for local, x, z, yaw in wanted:                  # flatten the ground under buildings first
+        if local.building:
+            x0, z0, x1, z1 = local.place(x, 0, z, yaw).footprint
+            ground.add_pad(x0, z0, x1, z1)
+    placed = []
+    for local, x, z, yaw in wanted:
+        placed.append(local.place(x, ground.height(x, z), z, yaw))
+
+    taken = [footprint_of(p) for p in placed]
+    doors = [d for p in placed for d in p.doors]
+    roads = [(a, b, road.get('width', 3.0)) for road in layout.get('roads', [])
+             for a, b in zip(road['points'], road['points'][1:])]
+    for group in layout.get('scatter', []):
+        x0, z0, x1, z1 = group.get('area', [-ground.half, -ground.half, ground.half, ground.half])
+        keep = group.get('spacing', 0.6)
+        done, tries = 0, 0
+        while done < group['count'] and tries < group['count'] * 60:
+            tries += 1
+            name = rng.choice(group['assets'])
+            local = assets.ASSETS[name](random.Random(rng.randrange(1 << 30)), **group.get('options', {}))
+            x, z = rng.uniform(x0, x1), rng.uniform(z0, z1)
+            yaw = rng.uniform(0, math.tau) if group.get('turn', 'any') == 'any' else math.pi / 2 * rng.randrange(4)
+            piece = local.place(x, ground.height(x, z), z, yaw)
+            if piece.solids:
+                xs = [s.cx for s in piece.solids]
+                box = (min(s.cx - s.reach() for s in piece.solids), min(s.cz - s.reach() for s in piece.solids),
+                       max(s.cx + s.reach() for s in piece.solids), max(s.cz + s.reach() for s in piece.solids))
+            else:
+                box = (x - 0.6, z - 0.6, x + 0.6, z + 0.6)
+            solid = bool(piece.solids)
+            if any(abs(v) > ground.half - 0.5 for v in box):
+                continue
+            if solid and any(box[0] - keep < t[2] and t[0] < box[2] + keep and box[1] - keep < t[3] and t[1] < box[3] + keep
+                             for t in taken):
+                continue
+            if solid and any(math.dist((x, z), (d[0] + d[2], d[1] + d[3])) < 2.2 for d in doors):
+                continue
+            if not group.get('on_roads') and any(_to_segment((x, z), a, b) < w / 2 + (0.8 if solid else 0.0) for a, b, w in roads):
+                continue
+            placed.append(piece)
+            done += 1
+            if solid:
+                taken.append(box)
+        if done < group['count']:
+            print('scatter %s: room for only %d of %d' % (group['assets'], done, group['count']))
+    return placed
+
+
+def _to_segment(p, a, b):
+    ax, az = a
+    dx, dz = b[0] - ax, b[1] - az
+    t = max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - az) * dz) / max(dx * dx + dz * dz, 1e-9)))
+    return math.dist(p, (ax + t * dx, az + t * dz))
+
+
+# ------------------------------------------------------------------------------------------- records
+def records(placed, ground_meshes, forest):
+    """The index records: ground, loose things merged per texture and tile, buildings floor by floor, leaves."""
+    out, merged = [], collections.OrderedDict()
+
+    def add(name, mesh, texture, words='', group=None, transparent=False, far=False):
+        if not mesh.faces:
+            return
+        out.append({'name': name, 'words': words, 'group': group, 'far': far, 'leaf': transparent, 'texture': texture,
+                    'middle': 'Transparent 1 "%s.tga" "%s.tga"' % (texture, texture) if transparent else '',
+                    'mesh': gamemodels._mesh_text(name, [move(p) for p in mesh.verts], mesh.faces, mesh.uvs, texture + '.tga')})
+
+    for name, texture, mesh, far in ground_meshes:
+        add('EO%d%s' % (4999 if not far else 5000, name), mesh, texture, far=far)
+
+    number, buildings = 0, []
+    for piece in placed:
+        if piece.building:
+            number += 1
+            buildings.append((number,) + piece.footprint)
+            for k, ((texture, level, kind), mesh) in enumerate(piece.meshes.items()):
+                words = 'comp %d level %d' % (number, level)
+                if kind == 'inner':
+                    words += ' Building %d INNER' % number
+                add('EO%dHouse%d' % (4000 + number, k + 1), mesh, texture, words, (number, level))
+        else:
+            _merge(merged, piece)
+    _merge(merged, forest, big=True)
+    for k, ((kind, texture, tile), mesh) in enumerate(merged.items()):
+        if kind == 'leaf':
+            add('EO%dLeaf%d' % (6000, k), mesh, texture, 'SELF_ILLUMINATION TREE ONEBIT', transparent=True)
+        else:
+            add('EO%dProp%d' % (7000, k), mesh, texture)
+    out.sort(key=lambda r: (r['group'] is not None, r['group'] or (0, 0)))
+    return out, buildings
+
+
+def _merge(merged, piece, big=False):
+    for (texture, level, kind), mesh in piece.meshes.items():
+        for face in mesh.faces:
+            p = mesh.verts[face[0]]
+            size = 64 if big else 24
+            key = (kind, texture, (int((p[0] + 400) // size), int((p[2] + 400) // size)))
+            m = merged.setdefault(key, type(mesh)())
+            n = len(m.verts)
+            m.verts += [mesh.verts[i] for i in face]
+            m.uvs += [mesh.uvs[i] for i in face]
+            m.faces.append((n, n + 1, n + 2))
+
+
+def index(root, sub, recs, extra=''):
+    lines, open_group = [], None
+    for k, r in enumerate(recs):
+        g = r['group']
+        if g != open_group:
+            if open_group is not None:
+                lines += ['GroupEnd'] + ([] if g and g[0] == open_group[0] else ['GroupEnd'])
+            if g is not None:
+                lines += ([] if open_group and g[0] == open_group[0] else ['GroupStart']) + ['GroupStart']
+            open_group = g
+        lines.append(' '.join(x for x in (r['words'], 'm%d.mesh' % k, r['middle'], '"%s"' % r['name'],
+                                          'coord=0.0 0.0 0.0') if x))
+        put(root, os.path.join(sub, 'm%d.mesh' % k), r['mesh'])
+    if open_group is not None:
+        lines += ['GroupEnd', 'GroupEnd']
+    put(root, os.path.join(sub, 'index.s3p'),
+        'Version 3\n%d\n' % (len(recs) + bool(extra)) + ''.join(x + '\n' for x in lines) + extra)
+
+
+def camera_box(name, half, low, high):
+    """Closed box, faces turned inward, that the camera has to stay inside (without it the screen goes black)."""
+    mesh = assets.geom.Mesh()
+    lo, hi = move((-half, low, -half)), move((half, high, half))
+    for axis in range(3):
+        for sign in (-1, 1):
+            u, v = [k for k in range(3) if k != axis]
+            quad = []
+            for p, q in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                point = [0, 0, 0]
+                point[axis] = hi[axis] if sign > 0 else lo[axis]
+                point[u], point[v] = (hi if p else lo)[u], (hi if q else lo)[v]
+                quad.append(tuple(point))
+            inward = [0, 0, 0]
+            inward[axis] = -sign
+            mesh.poly(quad, [(0, 0)] * 4, inward)
+    return gamemodels._mesh_text(name, mesh.verts, mesh.faces, mesh.uvs, TEXTURES['flat'] + '.tga')
+
+
+# ------------------------------------------------------------------------------- ground blend and map
+def blend_map(layout, placed, half, size=256):
+    """Which ground texture shows where.  The game's ground shader does
+    colour = lerp(Layer0, Layer1, KMap.red); colour = lerp(colour, Layer2, KMap.alpha)
+    so red (green and blue carry the same, as in the shipped maps) is packed earth and alpha dark soil."""
+    noise = land.Noise(layout.get('seed', 1) + 11)
+    roads = [(a, b, road.get('width', 3.0)) for road in layout.get('roads', [])
+             for a, b in zip(road['points'], road['points'][1:])]
+    yards = [p.footprint for p in placed if p.building]
+    shade = [(s.cx, s.cz, s.reach()) for p in placed if not p.building for s in p.solids]
+    rgba = bytearray(size * size * 4)
+    for j in range(size):
+        z = (j + 0.5) / size * 2 * half - half
+        for i in range(size):
+            x = (i + 0.5) / size * 2 * half - half
+            wobble = noise.at(x, z, 3.5) * 2.2 + noise.at(x, z, 1.2) * 0.7
+            earth = 0.0
+            for a, b, w in roads:
+                earth = max(earth, (w / 2 + 1.2 - _to_segment((x, z), a, b) + wobble) / 1.6)
+            for x0, z0, x1, z1 in yards:
+                d = math.hypot(max(x0 - x, 0, x - x1), max(z0 - z, 0, z - z1))
+                earth = max(earth, (2.4 - d + wobble) / 1.8)
+            earth = max(0.0, min(1.0, earth))
+            soil = max(0.0, min(1.0, noise.at(x + 90, z - 50, 9) * 3.2 - 0.35))
+            for cx, cz, r in shade:
+                if abs(x - cx) < 3 and abs(z - cz) < 3:
+                    soil = max(soil, min(1.0, (r + 0.9 - math.hypot(x - cx, z - cz) + wobble * 0.4)))
+            soil = max(0.0, soil) * (1 - earth)
+            at = (j * size + i) * 4
+            rgba[at:at + 4] = bytes((int(earth * 255), int(earth * 255), int(earth * 255), int(soil * 200)))
+    return size, size, bytes(rgba)
+
+
+def minimap(ground, placed, half, scale):
+    size = int(round(2 * half * scale))
+    rgba = bytearray(size * size * 4)
+
+    def dot(x, z, c):
+        i, j = int((x + half) * scale), int((half - z) * scale)
+        if 0 <= i < size and 0 <= j < size:
+            rgba[(j * size + i) * 4:(j * size + i) * 4 + 4] = bytes(c + (255,))
+    for j in range(size):
+        z = half - (j + 0.5) / scale
+        for i in range(size):
+            x = (i + 0.5) / scale - half
+            h = ground.height(x, z)
+            k = max(0.6, min(1.5, 1 + h * 0.05))
+            base = (92, 104, 62) if ground.outside(x, z) == 0 else (52, 72, 40)
+            dot(x, z, tuple(min(255, int(v * k)) for v in base))
+    for p in placed:
+        for s in p.solids:
+            c = (96, 70, 50) if p.building else (40, 38, 34)
+            for a in range(int(2 * s.hx * scale) + 1):
+                for b in range(int(2 * s.hz * scale) + 1):
+                    u, v = a / scale - s.hx, b / scale - s.hz
+                    cos, sin = math.cos(s.yaw), math.sin(s.yaw)
+                    dot(s.cx + cos * u + sin * v, s.cz - sin * u + cos * v, c)
+        if p.footprint and p.building:
+            x0, z0, x1, z1 = p.footprint
+            for a in range(int((x1 - x0) * scale)):
+                for b in range(int((z1 - z0) * scale)):
+                    dot(x0 + a / scale, z0 + b / scale, (150, 120, 96))
+    return size, size, bytes(rgba)
+
+
+# ------------------------------------------------------------------------------------------ the level
+def build(layout_path, work):
+    with open(layout_path, encoding='utf-8') as f:
+        layout = json.load(f)
+    name = layout['name']
+    half = layout.get('size', 96) / 2.0
+    seed = layout.get('seed', 1)
+    rng = random.Random(seed)
+    src, media = os.path.join(work, 'src'), os.path.join(work, 'media')
+
+    ground = land.Terrain(half, seed, [tuple(h) for h in layout.get('hills', [])], layout.get('peak', 46.0))
+    placed = place_all(layout, ground, rng)
+    splat = layout.get('blend', True)
+    textures = dict(TEXTURES, **layout.get('textures', {}))
+    meshes = land.ground_meshes(ground, textures)
+    geom_records, buildings = records(placed, meshes, land.forest(ground, seed))
+
+    doors = [d for p in placed for d in p.doors]
+    solids = [s for p in placed for s in p.solids]
+    tris = [tuple(m.verts[i] for i in face) for p in placed for (t, level, kind), m in p.meshes.items()
+            if kind == 'solid' and level == 1 for face in m.faces]
+    world = walk.World(ground.height, solids)
+    points, links = walk.grid(world, half - 1.0, buildings, doors, tris)
+    start = min(range(len(points)), key=lambda k: math.dist(points[k][:2], layout.get('start', (0, 0))))
+    seen = walk.reachable(links, start)
+    lost = [b[0] for b in buildings if not any(points[k][3] == b[0] for k in seen)]
+    print('buildings: %d, doors: %d, cannot be entered: %s' % (len(buildings), len(doors), lost or 'none'))
+    print('walking points: %d, %d reachable from the start' % (len(points), len(seen)))
+
+    top = max(ground.height(x, z) for x in range(-int(half + land.SKIRT), int(half + land.SKIRT), 6)
+              for z in range(-int(half + land.SKIRT), int(half + land.SKIRT), 6))
+    phys = [r for r in geom_records if not r['leaf']]
+    index(src, '', geom_records)
+    n = len(phys)
+    index(src, 'PhysicsGeom', phys, 'LEVELCAMPHYS NOCP m%d.mesh "EO9999CamBox" coord=0.0 0.0 0.0\n' % n)
+    put(src, os.path.join('PhysicsGeom', 'm%d.mesh' % n), camera_box('EO9999CamBox', half + land.SKIRT + 20, -12, top + 30))
+
+    lamps = []
+    for item in layout.get('lamps', []):
+        x, z = item['at']
+        colour = item.get('colour', [255, 190, 110])
+        lamps.append('Omni %f %f %f  Range %f  Color %d %d %d  Intensity %f' % (
+            move((x, ground.height(x, z) + item.get('height', 2.4), z))
+            + (item.get('range', 8.0),) + tuple(c * 257 for c in colour) + (item.get('intensity', 1.5),)))
+    put(src, 'Torch.ini', 'ALIF 2\nCount %d\n' % len(lamps) + ''.join(l + '\n' for l in lamps))
+    put(src, 'LevelBuild.cfg', 'ProcessSamples ' + '1 ' * 16 + '\n')
+    put(src, os.path.join('Spots', 'Spots.dir'), 'END\n')
+    put(src, 'LMInfo', '\n')
+    put(src, 'StairEdges', 'END\n')
+    put(src, 'VirtualTris', 'END\n')
+    put(src, 'grass', 'Grass\nEndGrass\n')
+    put(src, 'marks.cp', walk.marks(points, links, ground.height, (CX, GROUND, CZ)))
+    put(src, 'LMPInfo', b'')
+
+    if splat:
+        put(media, os.path.join(name, 'ground_blend.tga'), images.tga_write(blend_map(layout, placed, half)))
+        text = 'Version  1 \n\nKMap  "%s\\ground_blend.tga"\n' % name
+        for k, texture in enumerate(layout.get('blend_textures', BLEND)):
+            text += 'Layer%d  "%s.tga"\nTiling  %d \n' % (k, texture, round(2 * half / 5.0))
+        text += 'MoveScale  0 0 1 1 \n'
+        for r in geom_records:
+            if r['name'].startswith('EO4999'):
+                put(src, r['name'].upper() + '.GROUND', text)
+
+    # where a squad arrives and leaves, for a world-map sector: [{'at': [x, z, y]}] in the game's world
+    entries = layout.get('entries', [[0, -half + 4], [half - 4, 0], [0, half - 4], [-half + 4, 0]])
+    put(work, 'places.json', json.dumps([list(move((x, ground.height(x, z), z))) for x, z in entries]).encode())
+    edge = half + 8
+    put(src, 'Minimap.tga', images.tga_write(minimap(ground, placed, edge, 512 / (2 * edge))))
+    put(src, 'Minimap.ini', 'Move %g %g\r\nSize %d %d \r\n' % (CX, CZ, 2 * edge, 2 * edge))
+    print('%s: %d records, %d lamps' % (name, len(geom_records), len(lamps)))
+
+
+if __name__ == '__main__':
+    build(*sys.argv[1:3])

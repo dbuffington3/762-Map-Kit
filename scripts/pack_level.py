@@ -28,6 +28,9 @@ for e in d.entries:
 for rel in ('Minimap.tga', 'Minimap.ini'):
     if os.path.exists(os.path.join(src, rel)):
         files[rel.upper()] = open(os.path.join(src, rel), 'rb').read()
+for f in os.listdir(src):                  # ground-blend descriptions, which the compiler ignores
+    if f.upper().endswith('.GROUND'):
+        files[f.upper()] = open(os.path.join(src, f), 'rb').read()
 if marks:
     files['MARKS.CP'] = azp.Azp(marks).read('MARKS.CP')
 azp.write(name + '.azp', sorted(files.items()))

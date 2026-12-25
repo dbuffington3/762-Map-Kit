@@ -1,0 +1,174 @@
+"""From a layout file to a playable level, in one step.
+
+python make_map.py <layout.json> --game <game dir> --work <empty dir without spaces> [--view | --install]
+
+Stages: build the source, lay out the light maps, compile with the game's own level compiler, bake sun,
+moon and lamp light in Blender, pack.  --view copies the level in and opens the game's level viewer
+(remove the copies with --remove).  The game must not be running.
+"""
+import argparse
+import glob
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPTS = os.path.join(HERE, '..', 'scripts')
+
+
+def run(command, show=None):
+    done = subprocess.run(command, capture_output=True, text=True, errors='replace')
+    lines = (done.stdout + done.stderr).splitlines()
+    for line in lines if show is None else [l for l in lines if any(s in l for s in show)]:
+        print('  ' + line[:200])
+    if done.returncode or any('Traceback' in l for l in lines):
+        print('\n'.join(lines[-30:]))
+        raise SystemExit('failed: %s' % ' '.join(command))
+
+
+def blender():
+    found = sorted(glob.glob(r'C:\Program Files\Blender Foundation\Blender *\blender.exe'))
+    path = os.environ.get('BLENDER') or (found[-1] if found else shutil.which('blender'))
+    if not path:
+        raise SystemExit('Blender not found: install it or set the BLENDER environment variable')
+    return path
+
+
+def digest(path):
+    with open(path, 'rb') as f:
+        return hashlib.md5(f.read()).hexdigest()
+
+
+class Installed:
+    """What the kit has added to the game for one map.  Never overwrites or deletes anything else."""
+
+    def __init__(self, game, name):
+        self.game, self.path = game, os.path.join(game, 'mapkit_%s.json' % name)
+        self.record = {}
+        if os.path.exists(self.path):
+            with open(self.path, encoding='utf-8') as f:
+                self.record = json.load(f)
+
+    def save(self):
+        with open(self.path, 'w', encoding='utf-8') as f:
+            json.dump(self.record, f, indent=1)
+
+    def add(self, files):
+        """files: {path inside the game folder: bytes}"""
+        blocked = [rel for rel in files if os.path.exists(os.path.join(self.game, rel))
+                   and self.record.get(rel) != digest(os.path.join(self.game, rel))]
+        if blocked:
+            raise SystemExit('these exist and were not put there by the kit (or changed since); nothing was changed:\n  '
+                             + '\n  '.join(blocked))
+        self.record.update({rel: hashlib.md5(data).hexdigest() for rel, data in files.items()})
+        self.save()                                             # first, so a partial copy is still known
+        for rel, data in files.items():
+            os.makedirs(os.path.dirname(os.path.join(self.game, rel)), exist_ok=True)
+            with open(os.path.join(self.game, rel), 'wb') as f:
+                f.write(data)
+
+    def remove(self):
+        kept = {}
+        for rel, known in self.record.items():
+            path = os.path.join(self.game, rel)
+            if os.path.exists(path):
+                if digest(path) == known:
+                    os.remove(path)
+                else:
+                    kept[rel] = known
+        folders = {os.path.dirname(os.path.join(self.game, rel)) for rel in self.record}
+        for folder in folders:
+            if os.path.isdir(folder) and not os.listdir(folder) and 'mk_' in os.path.basename(folder).lower():
+                os.rmdir(folder)
+        self.record = kept
+        if kept:
+            self.save()
+            print('left in place (changed since):', *kept, sep='\n  ')
+        elif os.path.exists(self.path):
+            os.remove(self.path)
+
+
+def sector_files(layout, places, pos):
+    """The world-map sector: its description and its entry, exit and vehicle places."""
+    title = layout.get('title', layout['name'])
+    ini = 'Sector\r\nName "%s"\r\nPack "%s"\r\nDesc "%s"\r\nPos %g %g\r\nVisible 1\r\n' % (
+        title, layout['name'], layout.get('description', title), *pos)
+    cx, cz = sum(p[0] for p in places) / len(places), sum(p[2] for p in places) / len(places)
+    out = ['Place  "entry"%g %g %g \r\nRadius  2 \r\nLookAt  %g %g %g \r\n' % (x, y, z, cx, y, cz) for x, y, z in places]
+    out += ['ExitPlace  %g %g %g \r\nRadius  3 \r\n' % tuple(p) for p in places]
+    for x, y, z in places:
+        ax, az = (7, 0) if abs(z - cz) > abs(x - cx) else (0, 7)
+        out.append('CarPlace  %g %g %g \r\nRadius  3 \r\nLookAt  %g %g %g \r\n' % (
+            x + ax, y, z + az, x + 2 * ax, y, z + 2 * az))
+    # the trailing "END  " matters: without it the game loops forever loading the world map
+    return ini.encode('cp1251'), (''.join(out) + 'END  ').encode('cp1251')
+
+
+def read(path):
+    with open(path, 'rb') as f:
+        return f.read()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('layout')
+    ap.add_argument('--game', required=True)
+    ap.add_argument('--work', required=True)
+    ap.add_argument('--view', action='store_true')
+    ap.add_argument('--install', action='store_true', help='copy the level and its textures into the game')
+    ap.add_argument('--remove', action='store_true', help='take this level out of the game again')
+    ap.add_argument('--sector', nargs=2, type=float, metavar=('X', 'Y'),
+                    help='with --install: also add a world-map square at this position')
+    args = ap.parse_args()
+    with open(args.layout, encoding='utf-8') as f:
+        layout = json.load(f)
+    name = layout['name']
+    installed = Installed(args.game, name)
+    if args.remove:
+        installed.remove()
+        print('removed', name)
+        return
+    if ' ' in os.path.abspath(args.work):
+        raise SystemExit('the level compiler cannot take paths with spaces: choose another --work')
+    work = os.path.abspath(args.work)
+    src, out, pack = (os.path.join(work, d) for d in ('src', 'out', 'pack'))
+    for folder in (src, out, pack, os.path.join(work, 'media')):
+        shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(out)
+    os.makedirs(pack)
+    print('build');    run([sys.executable, os.path.join(HERE, 'build.py'), args.layout, work])
+    print('light map layout');    run([sys.executable, os.path.join(HERE, 'lightmap.py'), src])
+    print('compile')
+    run(['pwsh', '-NoProfile', '-File', os.path.join(SCRIPTS, 'compile_level.ps1'), '-Game', args.game,
+         '-Source', src, '-Out', out], show=['rror'])
+    print('bake')
+    run([blender(), '--background', '--factory-startup', '--python', os.path.join(HERE, 'bake.py'), '--', src, out],
+        show=['baked', 'Error'])
+    print('pack')
+    donor = os.path.join(args.game, 'Data', 'Media.pack', 'Test_level.azp')
+    run([sys.executable, os.path.join(SCRIPTS, 'pack_level.py'), out, os.path.join(pack, name), donor], show=['rror'])
+    if args.view or args.install:
+        files = {}
+        for suffix in ('.azp', '_geom.mesh', '_phys.mesh'):
+            data = read(os.path.join(pack, name + suffix))
+            files['Data/Media.pack/' + name + suffix] = data             # what the game loads
+            files['Media.pack/' + name + suffix] = data                  # what -levelview loads
+        for path in glob.glob(os.path.join(glob.escape(work), 'media', name, '*')):
+            files['Data/Media/%s/%s' % (name, os.path.basename(path))] = read(path)
+        if args.install and args.sector:
+            with open(os.path.join(work, 'places.json'), encoding='utf-8') as f:
+                ini, places = sector_files(layout, json.load(f), args.sector)
+            files['Data/WorldINI/Sectors/%s.ini' % name] = ini
+            files['Data/WorldINI/Sectors/%s.ini.places' % name] = places
+        installed.add(files)
+        print('copied %d files into the game' % len(files))
+    if args.view:
+        run(['pwsh', '-NoProfile', '-File', os.path.join(SCRIPTS, 'view_level.ps1'), '-Game', args.game, '-Level', name,
+             '-Wait', '12', '-Keep'])
+
+
+if __name__ == '__main__':
+    main()

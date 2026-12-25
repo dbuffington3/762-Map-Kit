@@ -1,0 +1,39 @@
+# The map kit: a layout file in, a level out
+
+    python kit/make_map.py layouts/village.json --game "<game>" --work <folder without spaces>
+
+Add `--view` to open it in the level viewer, `--install --sector 450 315` to add it to the world map, `--remove`
+to take it out again. Needs Python 3, Blender (for the light baking) and your own copy of the game. About two
+minutes per build.
+
+| File | What it does |
+|---|---|
+| `layouts/*.json` | the map: size, hills, roads, buildings, scattered plants and props, lamps, entry points |
+| `kit/assets.py` | 31 assets made from code (buildings, walls, rocks, plants, vehicles, props) |
+| `kit/terrain.py` | ground, the hills around the map and the forest on them |
+| `kit/walk.py` | walking points and fast-turn points at corners |
+| `kit/lightmap.py`, `kit/bake.py` | light-map coordinates, then sun, moon and lamp light ([LIGHTING.md](LIGHTING.md)) |
+| `kit/preview.py` | a contact sheet of every asset |
+
+The assets are original shapes. Their textures are the game's own, referenced by name from the player's copy;
+no game file is in this repository. [STYLE.md](STYLE.md) records what the shipped maps measure like.
+
+## Tested with the demo map (`layouts/village.json`, 2026-12-25)
+
+- Level viewer: ground blending, buildings, plants, hills, sun shadows.
+- Game: loads with a squad, night lamps show, a mercenary walks where ordered.
+- Build check: every walking point reachable, every turn point has a way in.
+
+## Not tested or not done
+
+- Fast turns have not been tried in the game on the new buildings.
+- A sector needs a quest-script object before the game places a squad in it (AGENTS.md section 9). `--sector`
+  only adds the world-map square; without the script the map loads with no squad and no interface.
+- Entering the village from the world map with a save that had not registered the sector ended the game
+  process twice. The older shanty town did not under the same steps. Cause unknown.
+- The test run used the `SectorToLoad` redirect with a squad moved in by `scripts/testsave.py`.
+- Destroying an object leaves its shadow behind.
+
+## The assets
+
+![The kit assets](images/kit-assets.png)

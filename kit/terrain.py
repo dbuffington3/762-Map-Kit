@@ -1,0 +1,151 @@
+"""The ground of a map and the ring of jungle mountains that closes it off, as the shipped maps have.
+
+Everything comes from one height function, so the playable ground runs into the slopes without a seam.
+"""
+import math
+import random
+
+import numpy as np
+
+import geom
+
+SKIRT = 110.0                  # how far the mountains reach beyond the playable square
+
+
+def _smooth(t):
+    t = max(0.0, min(1.0, t))
+    return t * t * (3 - 2 * t)
+
+
+class Noise:
+    """Value noise, a few octaves, repeatable from the seed."""
+
+    def __init__(self, seed):
+        self.table = np.random.RandomState(seed).rand(256, 256)
+
+    def at(self, x, z, scale):
+        x, z = x / scale, z / scale
+        i, j = math.floor(x), math.floor(z)
+        fx, fz = _smooth(x - i), _smooth(z - j)
+        t = self.table
+        a, b = t[i % 256, j % 256], t[(i + 1) % 256, j % 256]
+        c, d = t[i % 256, (j + 1) % 256], t[(i + 1) % 256, (j + 1) % 256]
+        return (a + (b - a) * fx) * (1 - fz) + (c + (d - c) * fx) * fz - 0.5
+
+
+class Terrain:
+    def __init__(self, half, seed, hills=(), peak=46.0):
+        """half: half the side of the playable square.  hills: [(x, z, radius, height)] inside it."""
+        self.half, self.hills, self.peak = float(half), list(hills), peak
+        self.noise = Noise(seed)
+        self.pads = []                                   # (x0, z0, x1, z1, height) flattened under buildings
+
+    def natural(self, x, z):
+        h = self.noise.at(x, z, 19) * 0.9 + self.noise.at(x + 40, z - 13, 6) * 0.25
+        for hx, hz, radius, high in self.hills:
+            h += high * _smooth(1 - math.hypot(x - hx, z - hz) / radius)
+        return h
+
+    def outside(self, x, z):
+        """How far beyond the playable square, with rounded corners and a ragged edge."""
+        dx, dz = max(abs(x) - self.half, 0.0), max(abs(z) - self.half, 0.0)
+        d = math.hypot(dx, dz)
+        return max(0.0, d + self.noise.at(x, z, 11) * 7 * _smooth(d / 8))
+
+    def height(self, x, z):
+        h = self.natural(x, z)
+        for x0, z0, x1, z1, level in self.pads:
+            dx, dz = max(x0 - x, 0.0, x - x1), max(z0 - z, 0.0, z - z1)
+            w = _smooth(1 - (math.hypot(dx, dz) - 0.8) / 2.6)
+            h += (level - h) * w
+        d = self.outside(x, z)
+        if d > 0:
+            ridge = 0.78 + self.noise.at(x, z, 37) * 0.75 + self.noise.at(x - 9, z + 31, 13) * 0.28
+            rise = _smooth((d - 3) / 55.0)
+            h += self.peak * ridge * rise + self.noise.at(x, z, 5.5) * 3.0 * _smooth(d / 12)
+            h -= self.peak * 0.35 * _smooth((d - 75) / 35.0)          # fall away behind the crest
+        return h
+
+    def add_pad(self, x0, z0, x1, z1):
+        level = self.natural((x0 + x1) / 2, (z0 + z1) / 2)
+        self.pads.append((x0, z0, x1, z1, level))
+        return level
+
+
+def lines(half):
+    """Grid lines across the whole map: 2 m on the playable square, coarser further out."""
+    out = list(np.arange(-half, half + 0.01, 2.0))
+    edge, step = half, 2.5
+    while edge < half + SKIRT:
+        edge = min(edge + step, half + SKIRT)
+        out = [-edge] + out + [edge]
+        step = min(step * 1.22, 11.0)
+    return out
+
+
+def ground_meshes(terrain, textures, tile=32.0):
+    """Ground inside the playable square and mountain slopes outside it.
+
+    textures: {'flat', 'grass', 'rock'}.  Returns [(name, texture, geom.Mesh, is_far)].  Inside the square the
+    texture coordinate runs 0..1 across the whole square, which the ground-blend file needs.
+    """
+    xs = lines(terrain.half)
+    half, meshes = terrain.half, {}
+    heights = {(i, j): terrain.height(x, z) for i, x in enumerate(xs) for j, z in enumerate(xs)}
+    for i in range(len(xs) - 1):
+        for j in range(len(xs) - 1):
+            x0, x1, z0, z1 = xs[i], xs[i + 1], xs[j], xs[j + 1]
+            q = [(x0, heights[i, j], z0), (x1, heights[i + 1, j], z0), (x1, heights[i + 1, j + 1], z1),
+                 (x0, heights[i, j + 1], z1)]
+            inside = -half <= x0 and x1 <= half + 0.01 and -half <= z0 and z1 <= half + 0.01
+            chunk = (int((x0 + 400) // (tile if inside else 2.5 * tile)), int((z0 + 400) // (tile if inside else 2.5 * tile)))
+            for tri in ((q[0], q[1], q[2]), (q[0], q[2], q[3])):
+                if inside:
+                    texture, kind = textures['flat'], 'Ground'
+                    uv = [((p[0] + half) / (2 * half), (p[2] + half) / (2 * half)) for p in tri]
+                else:
+                    a, b, c = (np.array(p) for p in tri)
+                    n = np.cross(b - a, c - a)
+                    steep = 1 - abs(n[1]) / np.linalg.norm(n)
+                    ragged = terrain.noise.at((x0 + x1) / 2, (z0 + z1) / 2, 9)
+                    texture, kind = (textures['rock'], 'FarRock') if steep + ragged * 0.3 > 0.36 else (textures['grass'], 'FarGrass')
+                    uv = [(p[0] / 11.0, p[2] / 11.0) for p in tri]
+                mesh = meshes.setdefault((kind, chunk, texture), geom.Mesh())
+                mesh.poly(list(tri), uv, (0, 1, 0))
+    return [('%s%d_%d' % (kind, c[0], c[1]), texture, mesh, kind != 'Ground')
+            for (kind, c, texture), mesh in sorted(meshes.items())]
+
+
+def forest(terrain, seed):
+    """The jungle on the slopes: crossed cards showing whole tree crowns.  Returns a geom.Piece."""
+    rng = random.Random(seed + 5)
+    piece = geom.Piece()
+    half = terrain.half
+    step = 7.0
+    n = int((half + SKIRT - 12) * 2 / step)
+    for i in range(n):
+        for j in range(n):
+            x = -(half + SKIRT - 12) + i * step + rng.uniform(-2.8, 2.8)
+            z = -(half + SKIRT - 12) + j * step + rng.uniform(-2.8, 2.8)
+            d = terrain.outside(x, z)
+            if d < 3.0 or d > 85 or (d > 45 and rng.random() < 0.55):
+                continue
+            wide, high = rng.uniform(4.5, 8.0), rng.uniform(4.0, 7.0)
+            y = terrain.height(x, z) - 0.9
+            a = rng.uniform(0, math.pi)
+            u0 = rng.uniform(0.0, 0.35)
+            for turn in (0.0, math.pi / 2):
+                ux, uz = math.cos(a + turn) * wide / 2, math.sin(a + turn) * wide / 2
+                piece.card([(x - ux, y, z - uz), (x + ux, y, z + uz), (x + ux, y + high, z + uz), (x - ux, y + high, z - uz)],
+                           'plant_back@backtree_001', ((u0, 0.47), (u0 + 0.65, 0.47), (u0 + 0.65, 0.0), (u0, 0.0)))
+            if d < 55:                            # seen from above, upright cards are thin: roof them over
+                for k in range(3):
+                    turn = a + k * 2.1
+                    ux, uz = math.cos(turn) * wide * 0.45, math.sin(turn) * wide * 0.45
+                    vx, vz = -uz, ux
+                    cx, cz = x + rng.uniform(-1.6, 1.6), z + rng.uniform(-1.6, 1.6)
+                    cy, lean = y + high * (0.45 + 0.14 * k), rng.uniform(-1.0, 1.0)
+                    piece.card([(cx - ux - vx, cy - lean, cz - uz - vz), (cx + ux - vx, cy, cz + uz - vz),
+                                (cx + ux + vx, cy + lean, cz + uz + vz), (cx - ux + vx, cy, cz - uz + vz)],
+                               'plant_leaves@leaves_008')
+    return piece

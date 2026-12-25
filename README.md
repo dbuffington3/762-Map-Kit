@@ -11,3 +11,7 @@ chosen entry point, leaving, and a releasable quest registration are not done. S
 
 You need your own copy of the game. No game files are included. The screenshots in `docs/images` show game
 artwork, which belongs to its owners. Licence: GPL v3 (see LICENSE and NOTICES.md).
+
+## Build a map from a layout file
+
+`kit/` turns a short JSON description into a lit, walkable level with its own assets: see [docs/KIT.md](docs/KIT.md).

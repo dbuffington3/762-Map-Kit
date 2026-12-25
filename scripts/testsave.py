@@ -1,6 +1,6 @@
 """Make a test save with the squad standing on a chosen corner of the shanty town. The source save is not touched.
 
-usage: testsave.py <source save> <new save> <world x> <world y> <world z>
+usage: testsave.py <source save> <new save> <world x> <world y> <world z> [<camera x> <y> <z> <pitch> <yaw>]
 """
 import os, re, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -54,6 +54,11 @@ for name, start, line_end, line, old, new in reversed(moved):
     text = text[:start] + line + text[line_end:]
 for name, _, _, _, old, new in moved:
     print('%-16s %8.1f %6.1f %8.1f  ->  %8.1f %6.1f %8.1f' % (name, *old, *new))
+
+if len(sys.argv) > 6:                                  # a save also keeps where the camera was
+    cam = [float(v) for v in sys.argv[6:11]]
+    text = re.sub(rb'(\nCamera  \r?\nPos  )[^\r\n]*(\r?\nAngles  )[^\r\n]*',
+                  lambda m: m[1] + b'%g %g %g ' % tuple(cam[:3]) + m[2] + b'%g %g 0 ' % tuple(cam[3:]), text, count=1)
 
 with tempfile.TemporaryDirectory() as tmp:
     main = os.path.join(tmp, 'main')
