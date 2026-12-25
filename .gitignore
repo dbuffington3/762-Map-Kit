@@ -1,0 +1,10 @@
+build/
+__pycache__/
+*.log
+*.dmp
+*.azp
+*.mesh
+*.dds
+*.e1p
+*.sav
+decomp*/

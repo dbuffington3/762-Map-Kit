@@ -1,0 +1,8 @@
+// StdSector::LoadMe - TEST ONLY. The first time any sector loads, register the Shanty Town map through the
+// quest script, so it gets a sector object that brings the squad in. Borrows the SecretSector object.
+phrase_append 4156 {
+    if (Object[596:SecretSector].Registered == 0) {
+        Object[596:SecretSector].RegisterMe("Shanty.ini");
+        Object[596:SecretSector].Show();
+    };
+}
