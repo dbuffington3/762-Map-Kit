@@ -39,7 +39,7 @@ You need your own copy of 7.62 Hard Life. These files were made and tested on ve
 | `Data\HARDLIFE\Quests` | the game's HardLife quest module with this quest added, plus the fix for explosions going off away from the base |
 
 To take it out, delete the level, sector and character files listed above, and restore your backup of
-`Data\HARDLIFE\Quests` (or delete the five `HardLife.*` files and `questkit_installed.json` there if you had none).
+`Data\HARDLIFE\Quests` (or delete the five `HardLife.*` files there if you had none).
 A save made with the village installed refers to it, so keep your earlier saves.
 
 ## Or build it yourself
