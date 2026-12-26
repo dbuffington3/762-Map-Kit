@@ -26,7 +26,9 @@ Played from start to finish in a new game on 2026-12-25.
 You need your own copy of 7.62 Hard Life. These files were made and tested on version RU_1.11, build 285.
 
 1. **Back up** `Data\HARDLIFE\Quests` if it exists: you will overwrite it, including any quest fixes you installed.
-2. Copy everything inside [`game/`](game/) into the game's folder (the one with `HLA.exe`).
+2. Download [`river-village.zip`](river-village.zip) and extract it into the game's folder (the one with `HLA.exe`,
+   usually `C:\Program Files (x86)\Steam\steamapps\common\7.62 Hard Life`). The folders inside already match;
+   let Windows merge them and replace files if it asks. [`game/`](game/) holds the same files unzipped.
 3. **Start a new game.** The village is registered only then. River Village appears next to Forest Camp.
 
 | In `game/` | What it is |
