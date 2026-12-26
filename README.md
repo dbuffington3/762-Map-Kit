@@ -1,7 +1,7 @@
 # mapkit: new maps for 7.62 Hard Life
 
 Scripts that generate an original map, compile it with the compiler still inside the game, and put it on
-the world map. The worked example is a close-quarters shanty town.
+the world map. The worked examples are a jungle village with its own quest and an earlier shanty town.
 
 - **[AGENTS.md](AGENTS.md)**: the complete, step-by-step instructions (written for an AI agent, readable by anyone)
 - [docs/FORMATS.md](docs/FORMATS.md): research notes on the file formats

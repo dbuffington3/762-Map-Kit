@@ -1,5 +1,5 @@
 // What quest.py adds to the HardLife quest module for River Village (decompiler syntax).
-// Generated from layouts/village.json. This is an extract to read, not a file to compile:
+// Generated from the map's layout file. This is an extract to read, not a file to compile:
 // the rest of the module is the game's own and is not included.
 
 // ---- added at line 11 of the compiled module ----

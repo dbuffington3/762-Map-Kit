@@ -14,6 +14,9 @@ minutes per build.
 | `kit/walk.py` | walking points and fast-turn points at corners |
 | `kit/lightmap.py`, `kit/bake.py` | light-map coordinates, then sun, moon and lamp light ([LIGHTING.md](LIGHTING.md)) |
 | `kit/preview.py` | a contact sheet of every asset |
+| `kit/build.py`, `kit/geom.py`, `kit/xmesh.py` | turn the layout into the compiler's source files |
+| `kit/quest.py` | the town's script, characters, quests and enemies ([PIPELINE.md](PIPELINE.md)) |
+| `kit/export.py` | package an installed map for other players ([PIPELINE.md](PIPELINE.md)) |
 
 The assets are original shapes. Their textures are the game's own, referenced by name from the player's copy;
 the only files built on the game's own are in the ready-made example,
@@ -25,7 +28,7 @@ the only files built on the game's own are in the ready-made example,
 - Game: loads with a squad, night lamps show, a mercenary walks where ordered.
 - Build check: every walking point reachable, every turn point has a way in.
 - New game: the village entered from the world map at night, the character met, the quest taken and its bandits
-  spawned ([PIPELINE.md](PIPELINE.md)). An earlier crash on arriving at night was a wrongly written moon light map.
+  spawned and the reward paid ([PIPELINE.md](PIPELINE.md)). An earlier crash on arriving at night was a wrongly written moon light map.
 
 ## Not tested or not done
 

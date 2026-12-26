@@ -1,6 +1,7 @@
 # Overview (older)
 
-A shorter description for people. Its commands predate this repository layout; follow [AGENTS.md](../AGENTS.md).
+A shorter description for people, kept as a record of the first map. **Its status table and commands are out of
+date**: quests, characters and the town's own script now work. See [PIPELINE.md](PIPELINE.md) and [AGENTS.md](../AGENTS.md).
 
 # Adding a new map to 7.62 Hard Life, start to finish
 

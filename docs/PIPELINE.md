@@ -75,6 +75,14 @@ sector class (`Object[584]`), registered at start-up. Other ambush maps (the CIA
 the same two commands. `quest.py` adds the map to every colour's list in a loose copy of `RandPatterns.ini`.
 Only one such map can be added this way at a time.
 
+## Sharing it
+
+    python kit/export.py layouts/village.json --game "<game>" --out examples/river-village --questkit <folder>
+
+Run it after both installs. It writes the drop-in folder `game/`, one zip of it to extract into the game, and
+`quest-additions.e1p.txt`. The README beside them is written by hand. The quest files replace the player's own
+(they are the whole module), so other quest mods are not merged. See [the example](../examples/river-village/README.md).
+
 ## Taking it out
 
     python kit/make_map.py layouts/village.json --game "<game>" --work <folder> --remove

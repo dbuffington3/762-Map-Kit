@@ -4,7 +4,14 @@ You are adding a new, enterable map (a "sector") to the game 7.62 Hard Life. Thi
 procedure, the file formats, the engine facts it rests on, and every failure met so far. Follow it in order.
 Do not skip the checks: most mistakes here fail silently or hang the game.
 
-The worked example is **Shanty Town** (`mapkit_shanty`), generated entirely by the scripts in this repo.
+**Start here.** For a new map, use the kit: a layout file in, a level, town, character and quest out.
+
+1. [docs/KIT.md](docs/KIT.md): design the map (`layouts/village.json` is the worked example) and build the level.
+2. [docs/PIPELINE.md](docs/PIPELINE.md): the town's script, characters, quests, enemies, battle maps; then a new game.
+3. `kit/export.py` (section 12): package the result for other players.
+
+The rest of this file is the engine facts, formats and failures underneath, and the older hand-driven route
+built around **Shanty Town** (`mapkit_shanty`). Sections 5 to 8 and 9.1 are that older route.
 
 ---
 
@@ -29,19 +36,21 @@ For a new map from a layout file (geometry, lighting, walking grid in one comman
 | Capability | State |
 |---|---|
 | Compile original geometry with the retail game's compiler | Proven |
-| Original textures | Proven |
+| Original textures, light maps for day, night and lamps | Proven in game |
 | Walking, height changes, ramps | Proven in game |
-| Corner and doorway fast turns | Proven in game |
+| Corner and doorway fast turns | Proven in game on the shanty town; not tried on the kit's buildings |
 | Enterable buildings, roof hiding | Proven in game |
 | World map square, travel, enter screen with minimap and four entry points | Proven in game |
 | Squad loads into the map and can move around it | Proven in game |
-| Squad arrives at the chosen entry point | **Unverified**: in the first test they were scattered and walking |
+| Own town script object, registered at new game (`kit/quest.py`) | Proven in game |
+| Character, conversation, quest, journal, enemies, reward | Proven in game, arrival to hand-in |
+| Squad arrives at the chosen entry point | **Unverified** |
 | Leaving through an exit point | **Untested** |
-| Own script object for the sector (releasable registration) | **Not built** |
-| NPCs, enemies, loot, quests, loading picture | **Not started** |
+| A new battle map (`"battle": true`) | **Untested in game** |
+| Loading a save made before the town was installed | **Untested** |
+| Loot, loading picture | **Not started** |
 
-The registration used in testing borrows the Secret Sector's script object. It is a proof, not a release.
-Section 11 is the open work, in order.
+Section 11 is the open work.
 
 ## 2. Requirements
 
@@ -374,16 +383,27 @@ Columns are address, x, height, z, active, name. Use the squad members' names in
 
 ## 11. Open work, in order
 
-1. **Arrival point.** Pause immediately on entry and read positions. Compare with the chosen `ExitPlace`.
+1. **A new battle map in game**: build one, travel until a patrol catches the squad on it.
+2. **Old saves**: load one made before the install and see what breaks.
+3. **Arrival point.** Pause immediately on entry and read positions. Compare with the chosen `ExitPlace`.
    Leads: exit places at exact ground height (try +0.3); how the entry screen records members on exit places
-   (`0x5203e0`); how `"exit place"` is resolved (`0x69fdd0`); `scripts\calltrace.py <pid> <log> [seconds]`
-   logs each placement call on both Forest Camp (works) and the town.
-2. **Leaving** through an exit point.
-3. **Own script object** (9.2). Prove the compiler accepts a new object, then register from `initial_append`,
-   then test from a new game.
-4. Loading-screen pictures (only warnings now), NPCs, enemies, loot, quests.
+   (`0x5203e0`); how `"exit place"` is resolved (`0x69fdd0`).
+4. **Leaving** through an exit point.
+5. Fast turns on the kit's buildings; loot; loading-screen pictures; more than one new battle map.
 
-## 12. Troubleshooting
+## 12. Sharing a map
+
+After the two installs, from the repo root:
+
+    python kit/export.py layouts/<map>.json --game "<game>" --out examples/<map> --questkit <762-Quest-Editor folder>
+
+It writes `game/` (files laid out from the game's root), one zip of the same, and the added script lines. It
+refuses files changed since the install, or naming this computer's user. Write `examples/<map>/README.md` by
+hand (copy River Village's): back up `Data\HARDLIFE\Quests`, extract the zip, start a new game. The quest
+files **replace** the folder's: they are the game's module plus this map, not merged with other mods.
+Ask the owner before committing an example (rule 2) and again before pushing.
+
+## 13. Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|
@@ -404,6 +424,8 @@ Columns are address, x, height, z, active, name. Use the squad members' names in
 | White edges on leaves | pack with `pack_level.py` |
 | Compiler loops, huge log | missing or malformed source file |
 | Compiler crash dump | output folder missing, or wrong link group count in `marks.cp` |
+| Crash on arriving at night only | a `moon*.blend` light map with a header; only `sun*.blend` starts `FF 7C FF 7C` (docs/LIGHTING.md) |
+| Game vanishes with no message, no dump | run `python scripts\crashcatch.py <pid> crash.log`, repeat the step, read the address and stack |
 | `-test` exits at once | it is not a test mode for maps; `-editor` is the inventory editor. Use `-levelview` |
 
 ---
@@ -532,7 +554,19 @@ reach existing saves the next time that step runs.
 
 ## Appendix D. Scripts
 
-Pipeline:
+Kit (current):
+
+| Script | Purpose |
+|---|---|
+| `kit\make_map.py` | layout file to level, lit and packed; install, remove, view |
+| `kit\quest.py` | town script, characters, quests, enemies, battle maps; install, remove |
+| `kit\export.py` | package an installed map for other players (section 12) |
+| `kit\build.py`, `assets.py`, `geom.py`, `terrain.py`, `walk.py`, `xmesh.py` | parts of `make_map.py` |
+| `kit\lightmap.py`, `bake.py` | light-map layout and baking |
+| `kit\preview.py` | contact sheet of the assets |
+| `study\measure.py`, `summarise.py` | measure shipped maps (docs/STYLE.md) |
+
+Older pipeline:
 
 | Script | Purpose |
 |---|---|
@@ -566,6 +600,7 @@ Inspecting a running game (read-only unless noted; build 285):
 | `peek.py <pid>`, `cam.py <pid>` | visibility grid and camera |
 | `readpos.py <pid> <name>` / `diff` | find a position by comparing two readings |
 | `calltrace.py`, `sectrace.py` | **attach a debugger** and log calls. The game pauses at breakpoints; let them finish |
+| `crashcatch.py <pid> <log> [seconds]` | **attach a debugger** and record why the game dies |
 
 Static analysis and crashes:
 
