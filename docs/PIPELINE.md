@@ -90,6 +90,9 @@ A save made with the town installed refers to it; keep your earlier saves.
 - A battle map was chosen by the game while travelling (a shipped one, "Road to the hills").
 - The village was entered in that game at night, the character was there, the quest was taken and the three
   bandits appeared and fought.
+- The quest was handed in: the reward was paid and the quest marked done.
 
-Not yet confirmed in the game: the hand-in and reward, a new battle map, and loading a save made before the
-install.
+Not yet confirmed in the game: a new battle map, and loading a save made before the install.
+
+If the game ends without an error message, run `python scripts/crashcatch.py <process id> crash.log` while it is
+running and repeat the step: the log gets the faulting address and call stack.
