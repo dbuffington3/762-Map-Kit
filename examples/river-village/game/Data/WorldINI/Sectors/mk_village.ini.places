@@ -1,0 +1,39 @@
+Place  "entry"-82 -8.41986 -142 
+Radius  2 
+LookAt  -82.75 -8.41986 -99.5 
+Place  "entry"-38 -8.22512 -100 
+Radius  2 
+LookAt  -82.75 -8.22512 -99.5 
+Place  "entry"-85 -7.84233 -54 
+Radius  2 
+LookAt  -82.75 -7.84233 -99.5 
+Place  "entry"-126 -8.09407 -102 
+Radius  2 
+LookAt  -82.75 -8.09407 -99.5 
+ExitPlace  -82 -8.41986 -142 
+Radius  3 
+ExitPlace  -38 -8.22512 -100 
+Radius  3 
+ExitPlace  -85 -7.84233 -54 
+Radius  3 
+ExitPlace  -126 -8.09407 -102 
+Radius  3 
+CarPlace  -75 -8.41986 -142 
+Radius  3 
+LookAt  -68 -8.41986 -142 
+CarPlace  -38 -8.22512 -93 
+Radius  3 
+LookAt  -38 -8.22512 -86 
+CarPlace  -78 -7.84233 -54 
+Radius  3 
+LookAt  -71 -7.84233 -54 
+CarPlace  -126 -8.09407 -95 
+Radius  3 
+LookAt  -126 -8.09407 -88 
+Place  "elder"-79 -8.00449 -89 
+Radius  2 
+LookAt  -82.75 -8.00449 -99.5 
+Place  "ambush"-84 -7.79934 -60 
+Radius  2 
+LookAt  -82.75 -7.79934 -99.5 
+END  

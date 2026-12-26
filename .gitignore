@@ -8,3 +8,6 @@ __pycache__/
 *.e1p
 *.sav
 decomp*/
+
+# the ready-made example is committed on purpose
+!examples/**

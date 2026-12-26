@@ -13,7 +13,8 @@ The worked example is **Shanty Town** (`mapkit_shanty`), generated entirely by t
 1. **Back up before changing anything** in the game folder or the save folder (section 3). Never overwrite a
    save slot without checking the name is free. Entering a sector autosaves over an existing `Auto` slot.
 2. **Never commit game content.** Nothing copied from the game goes into the repo: levels, meshes, textures,
-   saves, quest files, decompiled code, crash dumps or logs. `gamemodels.py` output is game content.
+   saves, quest files, decompiled code, crash dumps or logs. `gamemodels.py` output is game content. The one
+   exception, decided by the owner, is `examples/river-village`: the handful of files that add our village.
 3. **Ask the owner before** installing quest changes, deleting anything, or launching the game on their
    machine if they have not already agreed.
 4. **Stop only game processes you started**, by process id.

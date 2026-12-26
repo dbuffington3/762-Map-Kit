@@ -1,0 +1,214 @@
+// What quest.py adds to the HardLife quest module for River Village (decompiler syntax).
+// Generated from layouts/village.json. This is an extract to read, not a file to compile:
+// the rest of the module is the game's own and is not included.
+
+// ---- added at line 11 of the compiled module ----
+room "MkElderRoom" id=2217 {
+}
+
+// ---- added at line 83305 of the compiled module ----
+Object^[859:MkRiverVillage];
+
+phrase 4303 "MkElder::PrintGreetings" [locals: ints=0, strs=0, objs=0] {
+    Object^[0:DebugModule].WriteToLog("mapkit : MkElder::PrintGreetings");
+    say("Buenas, stranger. Not many walk this road any more.");
+}
+
+phrase 4304 "MkElder::PrintExitUserChoice" [locals: ints=0, strs=0, objs=0] {
+    Object^[0:DebugModule].WriteToLog("mapkit : MkElder::PrintExitUserChoice");
+    answer ("Nothing. (end conversation)", -11) {
+    
+    };
+}
+
+Object^[860:MkElder];
+
+section check: (StringFlag[0:CurrentRoom] == "MKELDERROOM") {
+    conv 194 [locals: ints=0, strs=0, objs=0]
+    check: (call Phrase[2]() == 0)
+    {
+        Object^[860:MkElder].MainConv();
+    }
+}
+
+Object^[861:MkClearVillage];
+
+phrase 4305 "MkClearVillage::GoalReached" [locals: ints=0, strs=0, objs=0] {
+    Object^[0:DebugModule].WriteToLog("mapkit : MkClearVillage::GoalReached");
+    if ((ObjectRef[0].State == -11109)) {
+        ObjectRef[0].State = -11108;
+        call Phrase[5](ObjectRef[1] = ObjectRef[0], StringFlag[6] = "The bandits are dead. I should tell Old Tomas.");
+    };
+}
+
+phrase 4306 "MkClearVillage::TakeQuest" [locals: ints=0, strs=0, objs=0] {
+    Object^[0:DebugModule].WriteToLog("mapkit : MkClearVillage::TakeQuest");
+    ObjectRef[0].State = -11109;
+    call Phrase[5](ObjectRef[1] = ObjectRef[0], StringFlag[6] = "Old Tomas of River Village asked me to drive off the armed men at the north end of the road.");
+    Object[511].BecomeNeutral(Object[601]);
+    Object[511].Resurrect();
+    Object[511].Count = 3;
+    Object[511].LocationInSector = "ambush";
+    Object[511].MySector = Object^[859:MkRiverVillage];
+    Object[511].LoadMe();
+    Object[511].BecomeHostile();
+    on_event^(-5157, event_expr((("\"" + ("Killed finally " + Object[511].ININame)) + "\"")), ObjectRef[0].GoalReached(), 0);
+}
+
+phrase 4307 "MkClearVillage::Offer" [locals: ints=0, strs=0, objs=0] {
+    Object^[0:DebugModule].WriteToLog("mapkit : MkClearVillage::Offer");
+    say("Armed men came down from the hills. They take food and they will come back. Drive them off and the village will pay you what it can.");
+    answer ("I will deal with them.", -3) {
+    
+    };
+    answer ("Not my problem.", -2) {
+    
+    };
+    if ((wait_choice == -3)) {
+        Object^[861:MkClearVillage].TakeQuest();
+        say("Be careful. They are at the north end of the road.");
+        answer ("Alright. (end conversation)", -3) {
+    
+        };
+        wait_choice;
+    };
+    stop_chat;
+}
+
+phrase 4308 "MkClearVillage::Remind" [locals: ints=0, strs=0, objs=0] {
+    Object^[0:DebugModule].WriteToLog("mapkit : MkClearVillage::Remind");
+    say("The bandits are still at the north end of the road.");
+    answer ("Understood. (end conversation)", -3) {
+    
+    };
+    wait_choice;
+    stop_chat;
+}
+
+phrase 4309 "MkClearVillage::Reward" [locals: ints=0, strs=0, objs=0] {
+    Object^[0:DebugModule].WriteToLog("mapkit : MkClearVillage::Reward");
+    say("Then we owe you. This is what we have.");
+    answer ("Glad to help. (end conversation)", -3) {
+    
+    };
+    Object^[861:MkClearVillage].State = -11106;
+    ObjectRef[0] = Object^[861:MkClearVillage];
+    call Phrase[5](ObjectRef[1] = ObjectRef[0], StringFlag[6] = "River Village paid me for dealing with the bandits.");
+    Object[601].AddMoney(1500);
+    Object[601].ChangeReputation(2);
+    wait_choice;
+    stop_chat;
+}
+
+phrase 4310 "MkClearVillage::CompletedFor_MkElder" [locals: ints=0, strs=0, objs=0] {
+    Object^[0:DebugModule].WriteToLog("mapkit : MkClearVillage::CompletedFor_MkElder");
+    if ((ObjectRef[0].State == -11108)) {
+        return 1;
+    } else {
+        return 0;
+    };
+}
+
+phrase 4311 "MkClearVillage::PrintCompletedUserChoices_MkElder" [locals: ints=0, strs=0, objs=0] {
+    Object^[0:DebugModule].WriteToLog("mapkit : MkClearVillage::PrintCompletedUserChoices_MkElder");
+    answer ("The men from the hills will not trouble you again.", (Flag^[956] + 8)) {
+    
+    };
+
+    internal {
+        Flag^[956];
+    }
+}
+
+phrase 4312 "MkClearVillage::ResolveQuestFor_MkElder" [locals: ints=0, strs=0, objs=0] {
+    Object^[0:DebugModule].WriteToLog("mapkit : MkClearVillage::ResolveQuestFor_MkElder");
+    switch (Flag^[957]) {
+        when (8) {
+            call Phrase^[4309]();
+        }
+    };
+
+    internal {
+        Flag^[957];
+    }
+}
+
+phrase 4313 "MkClearVillage::RelatedTo_MkElder" [locals: ints=0, strs=0, objs=0] {
+    Object^[0:DebugModule].WriteToLog("mapkit : MkClearVillage::RelatedTo_MkElder");
+    if ((ObjectRef[0].State in [-11110, -11109])) {
+        return 1;
+    } else {
+        return 0;
+    };
+}
+
+phrase 4314 "MkClearVillage::PrintRelatedUserChoices_MkElder" [locals: ints=0, strs=0, objs=0] {
+    Object^[0:DebugModule].WriteToLog("mapkit : MkClearVillage::PrintRelatedUserChoices_MkElder");
+    if ((ObjectRef[0].State == -11110)) {
+        answer ("You look worried. Is something wrong here?", (Flag^[958] + 2)) {
+        
+        };
+    } else {
+        answer ("Remind me what you need done.", (Flag^[958] + 3)) {
+        
+        };
+    };
+
+    internal {
+        Flag^[958];
+    }
+}
+
+phrase 4315 "MkClearVillage::RelatedConversationFor_MkElder" [locals: ints=0, strs=0, objs=0] {
+    Object^[0:DebugModule].WriteToLog("mapkit : MkClearVillage::RelatedConversationFor_MkElder");
+    switch (Flag^[959]) {
+        when (2) {
+            call Phrase^[4307]();
+        }
+        when (3) {
+            call Phrase^[4308]();
+        }
+    };
+
+    internal {
+        Flag^[959];
+    }
+}
+
+
+// ---- added at line 94559 of the compiled module ----
+    Object^[859:MkRiverVillage].add_attr(1, "DISPLAYNAME", "MkRiverVillage");
+    Object^[859:MkRiverVillage].add_attr(0, "CanBuildPatrol", 0);
+    ObjectRef[0] = Object^[859:MkRiverVillage];
+    inherit(Object^[859:MkRiverVillage], Object[555]);
+    Object^[859:MkRiverVillage].RegisterMe("mk_village.ini");
+    Object^[859:MkRiverVillage].SetOwner(2);
+    Object^[859:MkRiverVillage].Show();
+    Object^[859:MkRiverVillage] = ObjectRef[0];
+    Object^[860:MkElder].add_attr(1, "DISPLAYNAME", "MkElder");
+    Object^[860:MkElder].add_attr(2, "Quests", ref(List^[1854:MkElder.Quests]));
+    Object^[860:MkElder].add_attr(2, "QuestRelations", ref(List^[1855:MkElder.QuestRelations]));
+    Object^[860:MkElder].add_attr(2, "MyFriends", ref(List^[1856:MkElder.MyFriends]));
+    Object^[860:MkElder].add_attr(2, "MyEnemies", ref(List^[1857:MkElder.MyEnemies]));
+    Object^[860:MkElder].add_method("PrintGreetings", Phrase^[4303:MkElder::PrintGreetings]);
+    Object^[860:MkElder].add_method("PrintExitUserChoice", Phrase^[4304:MkElder::PrintExitUserChoice]);
+    ObjectRef[0] = Object^[860:MkElder];
+    inherit(Object^[860:MkElder], Object[1]);
+    Object^[860:MkElder].RegisterMe("MkElder.ini");
+    Object^[860:MkElder].SetSector(Object^[859:MkRiverVillage], "elder");
+    Object^[860:MkElder] = ObjectRef[0];
+    Object^[861:MkClearVillage].add_attr(1, "DISPLAYNAME", "MkClearVillage");
+    Object^[861:MkClearVillage].add_method("TakeQuest", Phrase^[4306:MkClearVillage::TakeQuest]);
+    Object^[861:MkClearVillage].add_method("GoalReached", Phrase^[4305:MkClearVillage::GoalReached]);
+    Object^[861:MkClearVillage].add_method("CompletedFor_MkElder", Phrase^[4310:MkClearVillage::CompletedFor_MkElder]);
+    Object^[861:MkClearVillage].add_method("PrintCompletedUserChoices_MkElder", Phrase^[4311:MkClearVillage::PrintCompletedUserChoices_MkElder]);
+    Object^[861:MkClearVillage].add_method("ResolveQuestFor_MkElder", Phrase^[4312:MkClearVillage::ResolveQuestFor_MkElder]);
+    Object^[861:MkClearVillage].add_method("RelatedTo_MkElder", Phrase^[4313:MkClearVillage::RelatedTo_MkElder]);
+    Object^[861:MkClearVillage].add_method("PrintRelatedUserChoices_MkElder", Phrase^[4314:MkClearVillage::PrintRelatedUserChoices_MkElder]);
+    Object^[861:MkClearVillage].add_method("RelatedConversationFor_MkElder", Phrase^[4315:MkClearVillage::RelatedConversationFor_MkElder]);
+    ObjectRef[0] = Object^[861:MkClearVillage];
+    inherit(Object^[861:MkClearVillage], Object[813]);
+    Object^[861:MkClearVillage].RegisterMe("Trouble in River Village");
+    Object^[861:MkClearVillage].State = -11110;
+    Object^[861:MkClearVillage] = ObjectRef[0];
+    Object^[860:MkElder].AddQuest(Object^[861:MkClearVillage], Object[0]);

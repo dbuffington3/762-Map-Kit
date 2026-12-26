@@ -16,7 +16,8 @@ minutes per build.
 | `kit/preview.py` | a contact sheet of every asset |
 
 The assets are original shapes. Their textures are the game's own, referenced by name from the player's copy;
-no game file is in this repository. [STYLE.md](STYLE.md) records what the shipped maps measure like.
+the only files built on the game's own are in the ready-made example,
+`examples/river-village`. [STYLE.md](STYLE.md) records what the shipped maps measure like.
 
 ## Tested with the demo map (`layouts/village.json`, 2026-12-25)
 
