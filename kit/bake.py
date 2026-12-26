@@ -4,7 +4,7 @@ blender --background --factory-startup --python bake.py -- <src dir> <out dir>
 
 Needs <src>\\lightmap.npz from lightmap.py. Writes "sun%2d-%2d.blend" and "moon%2d-%2d.blend"
 (time sample, page) and "l%3d-%2d.blend" (lamp number + 2, page), which pack_level.py then packs.
-A sun or moon file is: 0x7cff7cff, then per pixel one byte: 0 (no direct light) or 1 followed by the
+A sun file starts 0x7cff7cff; a moon file has no header. Then per pixel one byte: 0 (no direct light) or 1 followed by the
 strength, (sun only) a shade flag, and the number of objects whose destruction would change it (0).
 A lamp file is a list of lit pixels: u16 x, u16 y, u8 strength, u8 objects.
 """
@@ -56,17 +56,17 @@ def visible(tree, position, normal, direction):
     return out
 
 
-def page_file(path, strength, flag_byte):
+def page_file(path, strength, sun):
     """strength: PAGE*PAGE bytes, 0 = unlit."""
     lit = strength > 0
-    width = np.where(lit, 4 if flag_byte else 3, 1)
-    at = np.concatenate(([0], np.cumsum(width)[:-1])) + 4
-    out = np.zeros(int(width.sum()) + 4, np.uint8)
-    out[:4] = (0xff, 0x7c, 0xff, 0x7c)
+    width = np.where(lit, 4 if sun else 3, 1)
+    head = b'\xff\x7c\xff\x7c' if sun else b''        # a moon file starts straight at the first pixel
+    at = np.concatenate(([0], np.cumsum(width)[:-1]))
+    out = np.zeros(int(width.sum()), np.uint8)
     out[at[lit]] = 1
     out[at[lit] + 1] = strength[lit]
     with open(path, 'wb') as f:
-        f.write(out.tobytes())
+        f.write(head + out.tobytes())
 
 
 def lamps(src):

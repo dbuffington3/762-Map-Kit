@@ -88,6 +88,8 @@ A save made with the town installed refers to it; keep your earlier saves.
 - The quest script builds with the new town, character and quest, and a new game starts with it.
 - In that new game the town's square is on the world map beside Forest Camp.
 - A battle map was chosen by the game while travelling (a shipped one, "Road to the hills").
+- The village was entered in that game at night, the character was there, the quest was taken and the three
+  bandits appeared and fought.
 
-Not yet tested in the game: entering the town in the new game, the character, the conversation, the quest
-and its enemies and reward, a new battle map, and loading a save made before the install.
+Not yet confirmed in the game: the hand-in and reward, a new battle map, and loading a save made before the
+install.

@@ -20,8 +20,9 @@ Meshes listed there come out with position, texture coordinate and light-map coo
 
 ## The files to put in the level archive
 
-`"sun%2d-%2d.blend"` and `"moon%2d-%2d.blend"` (time, page): bytes `FF 7C FF 7C`, then for each of the 512 x 512
-pixels, row by row:
+`"sun%2d-%2d.blend"` and `"moon%2d-%2d.blend"` (time, page): one entry for each of the 512 x 512 pixels, row by row.
+A sun file starts with the bytes `FF 7C FF 7C`. **A moon file has no header**: the game reads it from the first
+byte, and a header there crashes the game on arriving at night.
 
 - sun: `n`, then `n` x `[strength u8, shade flag u8, casters u8, casters x 8 bytes]`
 - moon: the same without the shade flag

@@ -23,14 +23,14 @@ no game file is in this repository. [STYLE.md](STYLE.md) records what the shippe
 - Level viewer: ground blending, buildings, plants, hills, sun shadows.
 - Game: loads with a squad, night lamps show, a mercenary walks where ordered.
 - Build check: every walking point reachable, every turn point has a way in.
+- New game: the village entered from the world map at night, the character met, the quest taken and its bandits
+  spawned ([PIPELINE.md](PIPELINE.md)). An earlier crash on arriving at night was a wrongly written moon light map.
 
 ## Not tested or not done
 
 - Fast turns have not been tried in the game on the new buildings.
 - A sector needs a quest-script object before the game places a squad in it (AGENTS.md section 9). `--sector`
   only adds the world-map square; without the script the map loads with no squad and no interface.
-- Entering the village from the world map with a save that had not registered the sector ended the game
-  process twice. The older shanty town did not under the same steps. Cause unknown.
 - The test run used the `SectorToLoad` redirect with a squad moved in by `scripts/testsave.py`.
 - Destroying an object leaves its shadow behind.
 
