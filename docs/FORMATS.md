@@ -107,6 +107,21 @@ A shipped level is `<Name>.azp` + `<Name>_geom.mesh` (= `MeshBase.dat`) + `<Name
 `PHYSICSGEOM\INDEX.S3P`, `TORCH.INI`, `SPOTS\*`, `DIM`, `MINIMAP.TGA`, `SOUNDMUSIC`,
 `PARTEFFECTS`, `SMINFO.0`, `*.GROUND`, `*.WAT`, `*.BLEND`.
 
+## The .places file and patrol routes (2026-12-25)
+
+Loose `Data\WorldINI\Sectors\<sector>.ini.places` text, ending in `END  `. Blocks: `ExitPlace`, `DefendPlace`,
+`GuardPlace`, `SniperPlace`, `CommanderPlace`, `MachinegunnerPlace`, `CarPlace`, `SkirmishPlace`,
+`Place "name"`, each `x y z` with optional `Radius` and `LookAt x y z`; `//` comments may follow a number
+directly. And:
+
+    PatrolPath
+    Name  "way-1"
+    NodeCount  3
+    x y z          (one line per point)
+
+A fighter whose place is a route's name is added to that route and walks it (`PlacerData::PlaceMonster`;
+seen in game). `kit/places.py` reads all 70 shipped files and writes untouched blocks back byte for byte.
+
 ## Not yet known
 
 - Whether the game loads the compiled test level (not packed or tried).

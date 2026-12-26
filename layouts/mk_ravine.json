@@ -1,0 +1,473 @@
+{
+ "name": "mk_ravine",
+ "seed": 12,
+ "size": 96,
+ "title": "Ravine Road",
+ "description": "The road drops into a narrow cutting under the jungle. Whoever holds the rim owns it.",
+ "game": {
+  "id": "MkRavine",
+  "battle": true
+ },
+ "entries": [
+  [
+   0,
+   -44
+  ],
+  [
+   44,
+   0
+  ],
+  [
+   0,
+   44
+  ],
+  [
+   -44,
+   0
+  ]
+ ],
+ "start": [
+  -40,
+  0
+ ],
+ "channels": [
+  {
+   "points": [
+    [
+     -58,
+     -2
+    ],
+    [
+     -24,
+     2
+    ],
+    [
+     0,
+     -4
+    ],
+    [
+     22,
+     3
+    ],
+    [
+     58,
+     0
+    ]
+   ],
+   "width": 8,
+   "bank": 2.2,
+   "depth": 3.0,
+   "fords": [
+    [
+     -44,
+     0,
+     6
+    ],
+    [
+     0,
+     -4,
+     2.5
+    ],
+    [
+     44,
+     1,
+     6
+    ]
+   ]
+  }
+ ],
+ "hills": [
+  [
+   -20,
+   30,
+   18,
+   1.6
+  ],
+  [
+   18,
+   -30,
+   18,
+   1.8
+  ]
+ ],
+ "roads": [
+  {
+   "width": 4.0,
+   "points": [
+    [
+     -47,
+     -1
+    ],
+    [
+     -24,
+     2
+    ],
+    [
+     0,
+     -4
+    ],
+    [
+     22,
+     3
+    ],
+    [
+     47,
+     0
+    ]
+   ]
+  },
+  {
+   "width": 2.0,
+   "points": [
+    [
+     0,
+     -47
+    ],
+    [
+     -3,
+     -20
+    ],
+    [
+     0,
+     -4
+    ],
+    [
+     4,
+     18
+    ],
+    [
+     0,
+     47
+    ]
+   ]
+  }
+ ],
+ "place": [
+  {
+   "asset": "truck",
+   "at": [
+    -12,
+    -1
+   ],
+   "yaw": 78
+  },
+  {
+   "asset": "pickup",
+   "at": [
+    14,
+    0
+   ],
+   "yaw": 100
+  },
+  {
+   "asset": "log",
+   "at": [
+    -2,
+    -3
+   ],
+   "yaw": 10
+  },
+  {
+   "asset": "boulder",
+   "at": [
+    24,
+    4
+   ],
+   "yaw": 0
+  },
+  {
+   "asset": "rock_cluster",
+   "at": [
+    -26,
+    0
+   ],
+   "yaw": 0
+  },
+  {
+   "asset": "boulder",
+   "at": [
+    32,
+    -1
+   ],
+   "yaw": 0
+  },
+  {
+   "asset": "crates",
+   "at": [
+    10,
+    3
+   ],
+   "yaw": 0
+  },
+  {
+   "asset": "drums",
+   "at": [
+    -18,
+    2
+   ],
+   "yaw": 0
+  },
+  {
+   "asset": "sandbags",
+   "at": [
+    -8,
+    11
+   ],
+   "yaw": 5
+  },
+  {
+   "asset": "sandbags",
+   "at": [
+    14,
+    -10
+   ],
+   "yaw": 185
+  },
+  {
+   "asset": "stone_wall",
+   "at": [
+    20,
+    12
+   ],
+   "yaw": 0
+  },
+  {
+   "asset": "stone_wall",
+   "at": [
+    -22,
+    -12
+   ],
+   "yaw": 0
+  },
+  {
+   "asset": "log",
+   "at": [
+    8,
+    11
+   ],
+   "yaw": 20
+  },
+  {
+   "asset": "log",
+   "at": [
+    -14,
+    -10
+   ],
+   "yaw": -15
+  },
+  {
+   "asset": "shack",
+   "at": [
+    26,
+    22
+   ],
+   "yaw": 200
+  }
+ ],
+ "scatter": [
+  {
+   "assets": [
+    "boulder",
+    "rock_cluster",
+    "log"
+   ],
+   "count": 34,
+   "spacing": 1.4
+  },
+  {
+   "assets": [
+    "pebbles"
+   ],
+   "count": 60,
+   "on_roads": true
+  },
+  {
+   "assets": [
+    "jungle_tree"
+   ],
+   "count": 46,
+   "spacing": 2.0
+  },
+  {
+   "assets": [
+    "palm"
+   ],
+   "count": 28,
+   "spacing": 1.4
+  },
+  {
+   "assets": [
+    "banana"
+   ],
+   "count": 30,
+   "spacing": 0.5
+  },
+  {
+   "assets": [
+    "bush"
+   ],
+   "count": 190,
+   "spacing": 0.3
+  },
+  {
+   "assets": [
+    "grass_tuft"
+   ],
+   "count": 420
+  }
+ ],
+ "battle_places": {
+  "attack": [
+   [
+    -22,
+    2
+   ],
+   [
+    -6,
+    -2
+   ],
+   [
+    8,
+    -1
+   ],
+   [
+    22,
+    3
+   ],
+   [
+    34,
+    1
+   ]
+  ],
+  "guard": [
+   [
+    -24,
+    11
+   ],
+   [
+    -14,
+    12
+   ],
+   [
+    -4,
+    10
+   ],
+   [
+    6,
+    10
+   ],
+   [
+    16,
+    12
+   ],
+   [
+    26,
+    13
+   ],
+   [
+    -20,
+    -11
+   ],
+   [
+    -8,
+    -13
+   ],
+   [
+    4,
+    -13
+   ],
+   [
+    18,
+    -12
+   ],
+   [
+    28,
+    -10
+   ],
+   [
+    -30,
+    13
+   ],
+   [
+    34,
+    14
+   ],
+   [
+    -2,
+    18
+   ]
+  ],
+  "sniper": [
+   [
+    -20,
+    24
+   ],
+   [
+    18,
+    -24
+   ],
+   [
+    36,
+    -16
+   ]
+  ],
+  "machinegunner": [
+   [
+    -12,
+    10
+   ],
+   [
+    10,
+    -11
+   ]
+  ],
+  "commander": [
+   [
+    4,
+    20
+   ]
+  ],
+  "defend": [
+   [
+    -38,
+    0
+   ]
+  ]
+ },
+ "patrols": [
+  {
+   "name": "mk_rim",
+   "nodes": [
+    [
+     -28,
+     14
+    ],
+    [
+     -12,
+     15
+    ],
+    [
+     4,
+     12
+    ],
+    [
+     20,
+     15
+    ],
+    [
+     32,
+     16
+    ],
+    [
+     18,
+     20
+    ],
+    [
+     -6,
+     20
+    ]
+   ],
+   "walkers": 2
+  }
+ ]
+}

@@ -62,6 +62,19 @@ def place_all(layout, ground, rng):
     for local, x, z, yaw in wanted:
         placed.append(local.place(x, ground.height(x, z), z, yaw))
 
+    for row in layout.get('rows', []):              # planted or stacked in lines: crops, fences, log piles
+        (ax, az), (bx, bz) = row['from'], row['to']
+        length = math.dist((ax, az), (bx, bz))
+        yaw = math.atan2(bx - ax, bz - az) + math.radians(row.get('yaw', 90))
+        gaps = row.get('gaps', [])                  # [from, to] in metres along the row
+        d = 0.0
+        while d <= length:
+            if not any(a <= d <= b for a, b in gaps):
+                local = assets.ASSETS[row['asset']](random.Random(rng.randrange(1 << 30)), **row.get('options', {}))
+                x, z = ax + (bx - ax) * d / length, az + (bz - az) * d / length
+                placed.append(local.place(x, ground.height(x, z), z, yaw))
+            d += row.get('step', 2.0)
+
     taken = [footprint_of(p) for p in placed]
     doors = [d for p in placed for d in p.doors]
     roads = [(a, b, road.get('width', 3.0)) for road in layout.get('roads', [])
@@ -141,9 +154,27 @@ def records(placed, ground_meshes, forest):
         if kind == 'leaf':
             add('EO%dLeaf%d' % (6000, k), mesh, texture, 'SELF_ILLUMINATION TREE ONEBIT', transparent=True)
         else:
-            add('EO%dProp%d' % (7000, k), mesh, texture)
+            # one object's light map must fit on one page, so a big heap of rocks is cut into several
+            for part, piece in enumerate(_split(mesh, 6000)):
+                add('EO%dProp%d' % (7000, k) + ('_%d' % part if part else ''), piece, texture)
     out.sort(key=lambda r: (r['group'] is not None, r['group'] or (0, 0)))
     return out, buildings
+
+
+def _split(mesh, limit):
+    if len(mesh.faces) <= limit:
+        yield mesh
+        return
+    for start in range(0, len(mesh.faces), limit):
+        part, index = type(mesh)(), {}
+        for face in mesh.faces[start:start + limit]:
+            for v in face:
+                if v not in index:
+                    index[v] = len(part.verts)
+                    part.verts.append(mesh.verts[v])
+                    part.uvs.append(mesh.uvs[v])
+            part.faces.append(tuple(index[v] for v in face))
+        yield part
 
 
 def _merge(merged, piece, big=False):
@@ -198,7 +229,7 @@ def camera_box(name, half, low, high):
 
 
 # ------------------------------------------------------------------------------- ground blend and map
-def blend_map(layout, placed, half, size=256):
+def blend_map(layout, placed, half, ground=None, size=256):
     """Which ground texture shows where.  The game's ground shader does
     colour = lerp(Layer0, Layer1, KMap.red); colour = lerp(colour, Layer2, KMap.alpha)
     so red (green and blue carry the same, as in the shipped maps) is packed earth and alpha dark soil."""
@@ -224,6 +255,11 @@ def blend_map(layout, placed, half, size=256):
             for cx, cz, r in shade:
                 if abs(x - cx) < 3 and abs(z - cz) < 3:
                     soil = max(soil, min(1.0, (r + 0.9 - math.hypot(x - cx, z - cz) + wobble * 0.4)))
+            if ground is not None:                    # banks and cliff faces are bare
+                slope = math.hypot(ground.height(x + 0.5, z) - ground.height(x - 0.5, z),
+                                   ground.height(x, z + 0.5) - ground.height(x, z - 0.5))
+                if slope > 0.45:
+                    soil, earth = 1.0, max(earth * 0.4, 0.0)
             soil = max(0.0, soil) * (1 - earth)
             at = (j * size + i) * 4
             rgba[at:at + 4] = bytes((int(earth * 255), int(earth * 255), int(earth * 255), int(soil * 200)))
@@ -272,7 +308,8 @@ def build(layout_path, work):
     rng = random.Random(seed)
     src, media = os.path.join(work, 'src'), os.path.join(work, 'media')
 
-    ground = land.Terrain(half, seed, [tuple(h) for h in layout.get('hills', [])], layout.get('peak', 46.0))
+    ground = land.Terrain(half, seed, [tuple(h) for h in layout.get('hills', [])], layout.get('peak', 46.0),
+                          layout.get('channels', []), layout.get('plateaus', []))
     placed = place_all(layout, ground, rng)
     splat = layout.get('blend', True)
     textures = dict(TEXTURES, **layout.get('textures', {}))
@@ -317,7 +354,7 @@ def build(layout_path, work):
     put(src, 'LMPInfo', b'')
 
     if splat:
-        put(media, os.path.join(name, 'ground_blend.tga'), images.tga_write(blend_map(layout, placed, half)))
+        put(media, os.path.join(name, 'ground_blend.tga'), images.tga_write(blend_map(layout, placed, half, ground)))
         text = 'Version  1 \n\nKMap  "%s\\ground_blend.tga"\n' % name
         for k, texture in enumerate(layout.get('blend_textures', BLEND)):
             text += 'Layer%d  "%s.tga"\nTiling  %d \n' % (k, texture, round(2 * half / 5.0))
@@ -331,6 +368,21 @@ def build(layout_path, work):
     put(work, 'places.json', json.dumps([list(move((x, ground.height(x, z), z))) for x, z in entries]).encode())
     named = {k: list(move((x, ground.height(x, z), z))) for k, (x, z) in layout.get('game', {}).get('places', {}).items()}
     put(work, 'named.json', json.dumps(named).encode())
+
+    # where fighters and patrol routes go, each moved to the nearest walking point that can be got to
+    open_points = [points[k][:2] for k in seen if not points[k][3]] or [p[:2] for p in points]
+
+    def snap(at, what):
+        best = min(open_points, key=lambda p: math.dist(p, at))
+        if math.dist(best, at) > 2.5:
+            print('%s at %s moved %.1f m to reachable ground' % (what, at, math.dist(best, at)))
+        x, z = best if math.dist(best, at) > 0.8 else at
+        return list(move((x, ground.height(x, z), z)))
+
+    battle = layout.get('battle_places', {})
+    spots = [[kind, snap(at, kind)] for kind, many in battle.items() for at in many]
+    patrols = [[p['name'], [snap(at, p['name']) for at in p['nodes']]] for p in layout.get('patrols', [])]
+    put(work, 'spots.json', json.dumps({'spots': spots, 'patrols': patrols}).encode())
     edge = half + 8
     put(src, 'Minimap.tga', images.tga_write(minimap(ground, placed, edge, 512 / (2 * edge))))
     put(src, 'Minimap.ini', 'Move %g %g\r\nSize %d %d \r\n' % (CX, CZ, 2 * edge, 2 * edge))

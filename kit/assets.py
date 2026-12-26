@@ -464,6 +464,76 @@ def log(rng):
     return p
 
 
+def ruin_wall(rng, length=6.0, high=2.6, skin=None):
+    """A broken masonry wall: stretches of different height, with gaps to fire through."""
+    p = Piece()
+    skin = skin or rng.choice(PLASTER[1:])
+    x = -length / 2
+    while x < length / 2 - 0.3:
+        width = min(rng.uniform(0.9, 1.8), length / 2 - x)
+        tall = high * rng.choice((0.4, 0.45, 0.75, 1.0, 1.0))
+        if rng.random() < 0.12 and x > -length / 2:
+            x += 0.9                                  # a breach
+            continue
+        p.box(x, -0.2, x + width, 0.2, 0, tall, skin)
+        x += width
+    return p
+
+
+def ruin(rng, w=9.0, d=7.0, high=2.8, skin=None):
+    """The roofless shell of a masonry building, a doorway in two sides and breaches in the others."""
+    p = Piece()
+    skin = skin or rng.choice(PLASTER[1:])
+    for axis, at, a, b, door in ((0, -d / 2, -w / 2, w / 2, 0.0), (0, d / 2, -w / 2, w / 2, w / 5),
+                                 (2, -w / 2, -d / 2, d / 2, None), (2, w / 2, -d / 2, d / 2, -d / 6)):
+        x = a
+        while x < b - 0.05:
+            width = min(rng.uniform(1.2, 2.2), b - x)
+            if door is not None and x < door + 0.7 and x + width > door - 0.7:
+                if x < door - 0.7:
+                    width = door - 0.7 - x
+                else:
+                    x = door + 0.7
+                    continue
+            tall = high * rng.choice((0.4, 0.7, 1.0, 1.0, 1.0))
+            if width > 0.1:
+                box = (x, at - 0.2, x + width, at + 0.2) if axis == 0 else (at - 0.2, x, at + 0.2, x + width)
+                p.box(*box, 0, tall, skin)
+            x += width
+    return p
+
+
+def column(rng, high=None, skin=None):
+    p = Piece()
+    skin = skin or PLASTER[1]
+    top = high or rng.choice((1.1, 2.0, 3.2))
+    p.box(-0.45, -0.45, 0.45, 0.45, 0, 0.35, STONES, scale=(1.2, 1.2))
+    p.box(-0.3, -0.3, 0.3, 0.3, 0.35, top, skin)
+    return p
+
+
+def logstack(rng, length=4.5, rows=3):
+    """Felled trunks piled up: cover too high to see over when standing close."""
+    p = Piece()
+    for row in range(rows):
+        count = rows - row
+        for k in range(count):
+            z = (k - (count - 1) / 2) * 0.62
+            y = 0.3 + row * 0.52
+            end = length / 2 - rng.uniform(0, 0.35)
+            p.tube([(-end, y, z), (0, y, z), (end, y, z)], [0.3, 0.3, 0.3], BARK)
+    p.block(-length / 2, -0.31 * rows, length / 2, 0.31 * rows, 0, 0.3 + rows * 0.52)
+    return p
+
+
+def stump(rng):
+    p = Piece()
+    r = rng.uniform(0.25, 0.45)
+    p.tube([(0, 0, 0), (0, rng.uniform(0.35, 0.7), 0)], [r * 1.2, r], BARK)
+    p.block(-r, -r, r, r, 0, 0.5)
+    return p
+
+
 # --- props ---------------------------------------------------------------------------------------------
 def _crate(p, x, z, size, y=0.0, high=None, yaw=0.0, texture=CRATE):
     h = high or size
@@ -682,7 +752,8 @@ def truck(rng):
 CATALOGUE = {
     'buildings': [shack, house, block_house, longhouse],
     'structures': [stall, watchtower, well, container],
-    'walls': [plank_fence, tin_fence, stone_wall, sandbags],
+    'walls': [plank_fence, tin_fence, stone_wall, sandbags, ruin_wall],
+    'ruins': [ruin, column, logstack, stump],
     'rocks': [boulder, rock_cluster, pebbles],
     'plants': [jungle_tree, palm, banana, bush, grass_tuft, log],
     'props': [crates, drums, tyres, pallets, table, woodpile, washing, campfire],

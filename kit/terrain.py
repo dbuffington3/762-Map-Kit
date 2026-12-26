@@ -17,6 +17,14 @@ def _smooth(t):
     return t * t * (3 - 2 * t)
 
 
+def _along(p, a, b):
+    """(distance to the segment a-b, how far along it 0..1, not clipped)."""
+    dx, dz = b[0] - a[0], b[1] - a[1]
+    t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / max(dx * dx + dz * dz, 1e-9)
+    u = max(0.0, min(1.0, t))
+    return math.dist(p, (a[0] + u * dx, a[1] + u * dz)), t
+
+
 class Noise:
     """Value noise, a few octaves, repeatable from the seed."""
 
@@ -34,9 +42,10 @@ class Noise:
 
 
 class Terrain:
-    def __init__(self, half, seed, hills=(), peak=46.0):
+    def __init__(self, half, seed, hills=(), peak=46.0, channels=(), plateaus=()):
         """half: half the side of the playable square.  hills: [(x, z, radius, height)] inside it."""
         self.half, self.hills, self.peak = float(half), list(hills), peak
+        self.channels, self.plateaus = list(channels), list(plateaus)
         self.noise = Noise(seed)
         self.pads = []                                   # (x0, z0, x1, z1, height) flattened under buildings
 
@@ -44,7 +53,40 @@ class Terrain:
         h = self.noise.at(x, z, 19) * 0.9 + self.noise.at(x + 40, z - 13, 6) * 0.25
         for hx, hz, radius, high in self.hills:
             h += high * _smooth(1 - math.hypot(x - hx, z - hz) / radius)
+        for p in self.plateaus:
+            h += self._plateau(p, x, z)
+        for c in self.channels:
+            h = self._channel(c, x, z, h)
         return h
+
+    @staticmethod
+    def _plateau(p, x, z):
+        """{'area': [x0, z0, x1, z1], 'high': h, 'edge': m, 'ramps': [{'from': [x, z], 'to': [x, z], 'width': m}]}.
+        A raised (or, with a negative height, sunk) rectangle with sides too steep to climb except on a ramp,
+        which runs from 'from' on the low ground to 'to' on top."""
+        x0, z0, x1, z1 = p['area']
+        edge, high = p.get('edge', 2.0), p['high']
+        inside = min(x - x0, x1 - x, z - z0, z1 - z)          # negative outside
+        lift = high * max(0.0, min(1.0, inside / edge + 0.5))
+        for ramp in p.get('ramps', []):
+            d, t = _along((x, z), ramp['from'], ramp['to'])
+            half = ramp.get('width', 4.0) / 2
+            if d < half + 1.5 and -0.05 < t < 1.15:
+                w = max(0.0, min(1.0, (half + 1.5 - d) / 1.5))
+                lift += (high * max(0.0, min(1.0, t)) - lift) * w
+        return lift
+
+    @staticmethod
+    def _channel(c, x, z, h):
+        """{'points': [[x, z], ...], 'width': floor, 'bank': m, 'depth': m, 'fords': [[x, z, radius]]}.
+        A dry riverbed or ravine; at a ford the banks are long enough to walk down."""
+        d = min(_along((x, z), a, b)[0] for a, b in zip(c['points'], c['points'][1:]))
+        bank = c.get('bank', 2.0)
+        for fx, fz, radius in c.get('fords', []):
+            near = _smooth(1 - (math.hypot(x - fx, z - fz) - radius) / 3.0)
+            bank += (c.get('ford_bank', 9.0) - bank) * near
+        inside = (c.get('width', 6.0) / 2 + bank / 2 - d) / bank
+        return h - c.get('depth', 2.5) * max(0.0, min(1.0, inside))
 
     def outside(self, x, z):
         """How far beyond the playable square, with rounded corners and a ragged edge."""

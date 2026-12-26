@@ -20,6 +20,13 @@ artwork, which belongs to its owners. Licence: GPL v3 (see LICENSE and NOTICES.m
 
 [River Village](examples/river-village/README.md): a new sector with its own character and quest, built with this kit.
 
+## Edit a map's positions
+
+    python kit/editor.py --game "<game>"
+
+Drag enemy positions, entry points and patrol routes on a top-down map, for the game's sectors too:
+[docs/EDITOR.md](docs/EDITOR.md).
+
 ## Build a map from a layout file
 
 `kit/` turns a short JSON description into a lit, walkable level with its own assets: see [docs/KIT.md](docs/KIT.md).

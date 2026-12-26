@@ -91,7 +91,27 @@ class Installed:
             os.remove(self.path)
 
 
-def sector_files(layout, places, pos, named=None):
+# layout 'battle_places' key -> the line the game reads; 'attack' places are where an ambushed squad starts
+KINDS = {'guard': 'GuardPlace', 'sniper': 'SniperPlace', 'machinegunner': 'MachinegunnerPlace',
+         'commander': 'CommanderPlace', 'defend': 'DefendPlace', 'skirmish': 'SkirmishPlace'}
+
+
+def battle_text(spots, patrols, cx, cz):
+    out, attack = [], 0
+    for kind, (x, y, z) in spots:
+        face = 'LookAt  %g %g %g \r\n' % (cx, y, cz)
+        if kind == 'attack':
+            attack += 1
+            out.append('Place  "AttackPlace%d"%g %g %g \r\nRadius  4 \r\n%s' % (attack, x, y, z, face))
+        else:
+            out.append('%s  %g %g %g \r\nRadius  1 \r\n%s' % (KINDS[kind], x, y, z, face))
+    for name, nodes in patrols:
+        out.append('PatrolPath  \r\nName  "%s"\r\nNodeCount  %d \r\n' % (name, len(nodes))
+                   + ''.join('%g %g %g \r\n' % tuple(n) for n in nodes))
+    return ''.join(out)
+
+
+def sector_files(layout, places, pos, named=None, extra=None):
     """The world-map sector: its description and its entry, exit and vehicle places."""
     title = layout.get('title', layout['name'])
     # pos None: a battle map, hidden, that the game picks when a patrol catches the squad
@@ -106,6 +126,8 @@ def sector_files(layout, places, pos, named=None):
             x + ax, y, z + az, x + 2 * ax, y, z + 2 * az))
     for spot, (x, y, z) in (named or {}).items():              # where characters and enemies stand
         out.append('Place  "%s"%g %g %g \r\nRadius  2 \r\nLookAt  %g %g %g \r\n' % (spot, x, y, z, cx, y, cz))
+    if extra:
+        out.append(battle_text(extra['spots'], extra['patrols'], cx, cz))
     # the trailing "END  " matters: without it the game loops forever loading the world map
     return ini.encode('cp1251'), (''.join(out) + 'END  ').encode('cp1251')
 
@@ -165,8 +187,12 @@ def main():
         pos = None if game.get('battle') else (args.sector or game.get('world'))
         if args.install and (pos or game.get('battle')):
             with open(os.path.join(work, 'places.json'), encoding='utf-8') as f, \
-                    open(os.path.join(work, 'named.json'), encoding='utf-8') as g:
-                ini, places = sector_files(layout, json.load(f), pos, json.load(g))
+                    open(os.path.join(work, 'named.json'), encoding='utf-8') as g, \
+                    open(os.path.join(work, 'spots.json'), encoding='utf-8') as h:
+                ini, places = sector_files(layout, json.load(f), pos, json.load(g), json.load(h))
+            edited = os.path.splitext(args.layout)[0] + '.places'
+            if os.path.exists(edited):                  # saved by the sector editor: it wins
+                places = read(edited)
             files['Data/WorldINI/Sectors/%s.ini' % name] = ini
             files['Data/WorldINI/Sectors/%s.ini.places' % name] = places
         installed.add(files)

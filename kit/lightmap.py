@@ -104,6 +104,8 @@ def layout(charts, density):
                     done = p, got
                     break
             shrink *= 0.85                      # too big even for an empty page
+            if shrink < 0.02:
+                raise ValueError('%s has too many faces for one light map page' % charts[members[0]]['name'])
         p, (state, at) = done
         if p == len(pages):
             pages.append(state)

@@ -46,7 +46,12 @@ For a new map from a layout file (geometry, lighting, walking grid in one comman
 | Character, conversation, quest, journal, enemies, reward | Proven in game, arrival to hand-in |
 | Squad arrives at the chosen entry point | **Unverified** |
 | Leaving through an exit point | **Untested** |
-| A new battle map (`"battle": true`) | **Untested in game** |
+| Six battle maps: compiled, installed, loaded in the level viewer (2026-12-25) | Proven in game |
+| An ambush actually picking a kit battle map, and playing on it | **Untested** |
+| Patrol route walked by spawned bandits (`PatrolPath` + `LocationInSector`) | Proven in game, village, via a test hook |
+| Walkers from a new game (`patrols[].walkers`) | **Untested** (the same calls, attached as `LoadMe`) |
+| Sector editor: open, move, add route, save, revert | Proven in the browser; one saved route walked in game |
+| A save from before extra maps were added still loads and enters the town | Proven in game |
 | Loading a save made before the town was installed | **Untested** |
 | Loot, loading picture | **Not started** |
 
@@ -383,13 +388,15 @@ Columns are address, x, height, z, active, name. Use the squad members' names in
 
 ## 11. Open work, in order
 
-1. **A new battle map in game**: build one, travel until a patrol catches the squad on it.
+1. **A battle map in a fight**: new game with the maps installed, finish the first battle, travel until a
+   patrol catches the squad. To force a kit map, untick every map of the game's in the editor. Check where the
+   squad and enemies appear, and that walkers walk.
 2. **Old saves**: load one made before the install and see what breaks.
 3. **Arrival point.** Pause immediately on entry and read positions. Compare with the chosen `ExitPlace`.
    Leads: exit places at exact ground height (try +0.3); how the entry screen records members on exit places
    (`0x5203e0`); how `"exit place"` is resolved (`0x69fdd0`).
 4. **Leaving** through an exit point.
-5. Fast turns on the kit's buildings; loot; loading-screen pictures; more than one new battle map.
+5. Fast turns on the kit's buildings; loot; loading-screen pictures.
 
 ## 12. Sharing a map
 
@@ -408,6 +415,8 @@ Ask the owner before committing an example (rule 2) and again before pushing.
 | Symptom | Cause and fix |
 |---|---|
 | Game hangs loading the world map | `.places` has no `END  ` |
+| `make_map.py` sits in the light map step for many minutes | one object has more faces than a 512 page holds; `build.py` now cuts merged objects at 6000 and `lightmap.py` raises |
+| A script change (walkers, a new map) does nothing in a save | methods and sectors are attached when a new game starts |
 | No square on the world map | sector files missing or not registered; with save editing, missing `SECTORS\<id>.SAV` |
 | Square appears once, then vanishes | save archive header's entry count not updated |
 | Crash on arrival | no `ExitPlace` |
@@ -560,6 +569,10 @@ Kit (current):
 |---|---|
 | `kit\make_map.py` | layout file to level, lit and packed; install, remove, view |
 | `kit\quest.py` | town script, characters, quests, enemies, battle maps; install, remove |
+| `kit\editor.py`, `editor.html` | browser editor for positions, patrol routes and the battle map list ([docs/EDITOR.md](docs/EDITOR.md)) |
+| `kit\places.py` | read and rewrite `.ini.places`, leaving untouched blocks byte for byte |
+| `kit\battlelist.py` | the loose `RandPatterns.ini`: kit maps added, game maps switched off |
+| `kit\mapview.py` | top-down picture, walking points and surface heights of a compiled level |
 | `kit\export.py` | package an installed map for other players (section 12) |
 | `kit\build.py`, `assets.py`, `geom.py`, `terrain.py`, `walk.py`, `xmesh.py` | parts of `make_map.py` |
 | `kit\lightmap.py`, `bake.py` | light-map layout and baking |

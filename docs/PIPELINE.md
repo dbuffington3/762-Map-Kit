@@ -75,6 +75,30 @@ sector class (`Object[584]`), registered at start-up. Other ambush maps (the CIA
 the same two commands. `quest.py` adds the map to every colour's list in a loose copy of `RandPatterns.ini`.
 Only one such map can be added this way at a time.
 
+## Several battle maps
+
+`quest.py` rebuilds the script whole, so name **every** layout that should be in the game, in one call:
+
+    python kit/quest.py layouts/village.json layouts/mk_riverbed.json layouts/mk_ravine.json \
+        layouts/mk_mission.json layouts/mk_terraces.json layouts/mk_logging.json layouts/mk_quarry.json \
+        --game "<game>" --questkit <762-Quest-Editor folder> --install
+
+It refuses to leave out a map it installed before unless given `--drop`.  Run `make_map.py --install` for each
+layout first.  Map names must not contain one another: the game matches a list entry against part of a
+sector's pack name.
+
+A battle map's layout needs `"battle": true` in `game` and these sections (see `layouts/mk_*.json`):
+
+| Key | Meaning |
+|---|---|
+| `battle_places` | `attack` (4 or 5), `guard` (12 or more), `sniper`, `machinegunner`, `commander`, `defend`: lists of `[x, z]`; each is moved to the nearest walking point that can be reached |
+| `patrols` | `[{"name", "nodes": [[x, z], ...], "walkers": n}]`; `walkers` adds n bandits who walk it |
+| `channels` | a sunk course: `points`, `width`, `bank`, `depth`, `fords` as `[x, z, radius]` |
+| `plateaus` | raised (or, with negative `high`, sunk) ground: `area`, `high`, `edge`, `ramps` |
+| `rows` | a line of one asset: `asset`, `from`, `to`, `step`, `yaw`, `gaps` in metres along the line |
+
+The positions can be edited afterwards on the map itself: [EDITOR.md](EDITOR.md).
+
 ## Sharing it
 
     python kit/export.py layouts/village.json --game "<game>" --out examples/river-village --questkit <folder>

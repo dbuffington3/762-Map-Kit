@@ -1,0 +1,560 @@
+{
+ "name": "mk_mission",
+ "seed": 13,
+ "size": 96,
+ "title": "Ruined Mission",
+ "description": "The roofless church and cloister of a mission the jungle is taking back.",
+ "game": {
+  "id": "MkMission",
+  "battle": true
+ },
+ "entries": [
+  [
+   0,
+   -44
+  ],
+  [
+   44,
+   0
+  ],
+  [
+   0,
+   44
+  ],
+  [
+   -44,
+   0
+  ]
+ ],
+ "start": [
+  0,
+  -40
+ ],
+ "hills": [
+  [
+   0,
+   26,
+   22,
+   1.8
+  ],
+  [
+   -36,
+   -20,
+   16,
+   1.4
+  ]
+ ],
+ "roads": [
+  {
+   "width": 3.5,
+   "points": [
+    [
+     0,
+     -47
+    ],
+    [
+     0,
+     -24
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     14
+    ]
+   ]
+  },
+  {
+   "width": 2.2,
+   "points": [
+    [
+     -47,
+     2
+    ],
+    [
+     -22,
+     0
+    ],
+    [
+     0,
+     -4
+    ],
+    [
+     24,
+     -2
+    ],
+    [
+     47,
+     4
+    ]
+   ]
+  }
+ ],
+ "place": [
+  {
+   "asset": "ruin",
+   "at": [
+    0,
+    22
+   ],
+   "yaw": 0,
+   "options": {
+    "w": 11.0,
+    "d": 14.0,
+    "high": 3.6
+   }
+  },
+  {
+   "asset": "watchtower",
+   "at": [
+    10,
+    30
+   ],
+   "yaw": 0
+  },
+  {
+   "asset": "ruin",
+   "at": [
+    -19,
+    9
+   ],
+   "yaw": 0,
+   "options": {
+    "w": 8.0,
+    "d": 7.0
+   }
+  },
+  {
+   "asset": "ruin",
+   "at": [
+    19,
+    10
+   ],
+   "yaw": 90,
+   "options": {
+    "w": 8.0,
+    "d": 7.0
+   }
+  },
+  {
+   "asset": "ruin",
+   "at": [
+    -18,
+    -16
+   ],
+   "yaw": 0,
+   "options": {
+    "w": 7.0,
+    "d": 6.0,
+    "high": 2.4
+   }
+  },
+  {
+   "asset": "house",
+   "at": [
+    25,
+    -17
+   ],
+   "yaw": -90
+  },
+  {
+   "asset": "ruin_wall",
+   "at": [
+    -13,
+    -26
+   ],
+   "yaw": 0,
+   "options": {
+    "length": 10.0
+   }
+  },
+  {
+   "asset": "ruin_wall",
+   "at": [
+    13,
+    -26
+   ],
+   "yaw": 0,
+   "options": {
+    "length": 10.0
+   }
+  },
+  {
+   "asset": "ruin_wall",
+   "at": [
+    -30,
+    -14
+   ],
+   "yaw": 90,
+   "options": {
+    "length": 9.0
+   }
+  },
+  {
+   "asset": "ruin_wall",
+   "at": [
+    -30,
+    8
+   ],
+   "yaw": 90,
+   "options": {
+    "length": 9.0
+   }
+  },
+  {
+   "asset": "ruin_wall",
+   "at": [
+    31,
+    2
+   ],
+   "yaw": 90,
+   "options": {
+    "length": 9.0
+   }
+  },
+  {
+   "asset": "ruin_wall",
+   "at": [
+    30,
+    24
+   ],
+   "yaw": 90,
+   "options": {
+    "length": 8.0
+   }
+  },
+  {
+   "asset": "ruin_wall",
+   "at": [
+    -24,
+    30
+   ],
+   "yaw": 0,
+   "options": {
+    "length": 9.0
+   }
+  },
+  {
+   "asset": "well",
+   "at": [
+    -6,
+    -10
+   ],
+   "yaw": 0
+  },
+  {
+   "asset": "stone_wall",
+   "at": [
+    7,
+    -10
+   ],
+   "yaw": 0
+  },
+  {
+   "asset": "stone_wall",
+   "at": [
+    9,
+    2
+   ],
+   "yaw": 90
+  },
+  {
+   "asset": "stone_wall",
+   "at": [
+    -9,
+    2
+   ],
+   "yaw": 90
+  },
+  {
+   "asset": "sandbags",
+   "at": [
+    0,
+    12
+   ],
+   "yaw": 0
+  }
+ ],
+ "rows": [
+  {
+   "asset": "column",
+   "from": [
+    -8,
+    -16
+   ],
+   "to": [
+    -8,
+    8
+   ],
+   "step": 4.8
+  },
+  {
+   "asset": "column",
+   "from": [
+    8,
+    -16
+   ],
+   "to": [
+    8,
+    8
+   ],
+   "step": 4.8
+  },
+  {
+   "asset": "stone_wall",
+   "from": [
+    -27,
+    17
+   ],
+   "to": [
+    -13,
+    17
+   ],
+   "step": 5.0,
+   "options": {
+    "length": 2.0
+   }
+  },
+  {
+   "asset": "stone_wall",
+   "from": [
+    -27,
+    22
+   ],
+   "to": [
+    -13,
+    22
+   ],
+   "step": 5.0,
+   "options": {
+    "length": 2.0
+   }
+  }
+ ],
+ "scatter": [
+  {
+   "assets": [
+    "rock_cluster",
+    "crates",
+    "woodpile"
+   ],
+   "count": 30,
+   "spacing": 1.0,
+   "area": [
+    -28,
+    -22,
+    28,
+    34
+   ]
+  },
+  {
+   "assets": [
+    "pebbles"
+   ],
+   "count": 80,
+   "on_roads": true
+  },
+  {
+   "assets": [
+    "jungle_tree"
+   ],
+   "count": 40,
+   "spacing": 2.0
+  },
+  {
+   "assets": [
+    "palm"
+   ],
+   "count": 22,
+   "spacing": 1.4
+  },
+  {
+   "assets": [
+    "banana"
+   ],
+   "count": 26,
+   "spacing": 0.5
+  },
+  {
+   "assets": [
+    "bush"
+   ],
+   "count": 150,
+   "spacing": 0.3
+  },
+  {
+   "assets": [
+    "grass_tuft"
+   ],
+   "count": 440
+  }
+ ],
+ "lamps": [
+  {
+   "at": [
+    0,
+    18
+   ],
+   "height": 1.0,
+   "colour": [
+    255,
+    140,
+    60
+   ],
+   "intensity": 2.0,
+   "range": 10
+  }
+ ],
+ "battle_places": {
+  "attack": [
+   [
+    0,
+    -30
+   ],
+   [
+    0,
+    -18
+   ],
+   [
+    -22,
+    -2
+   ],
+   [
+    24,
+    -2
+   ],
+   [
+    -4,
+    -4
+   ]
+  ],
+  "guard": [
+   [
+    -4,
+    12
+   ],
+   [
+    4,
+    12
+   ],
+   [
+    -19,
+    4
+   ],
+   [
+    19,
+    4
+   ],
+   [
+    -14,
+    9
+   ],
+   [
+    14,
+    10
+   ],
+   [
+    0,
+    26
+   ],
+   [
+    -3,
+    19
+   ],
+   [
+    3,
+    22
+   ],
+   [
+    -24,
+    26
+   ],
+   [
+    24,
+    22
+   ],
+   [
+    -12,
+    1
+   ],
+   [
+    12,
+    1
+   ],
+   [
+    0,
+    34
+   ]
+  ],
+  "sniper": [
+   [
+    10,
+    26
+   ],
+   [
+    -24,
+    33
+   ],
+   [
+    28,
+    28
+   ]
+  ],
+  "machinegunner": [
+   [
+    0,
+    14
+   ],
+   [
+    15,
+    6
+   ]
+  ],
+  "commander": [
+   [
+    0,
+    24
+   ]
+  ],
+  "defend": [
+   [
+    0,
+    -32
+   ]
+  ]
+ },
+ "patrols": [
+  {
+   "name": "mk_cloister",
+   "nodes": [
+    [
+     -12,
+     6
+    ],
+    [
+     -12,
+     -12
+    ],
+    [
+     0,
+     -14
+    ],
+    [
+     12,
+     -12
+    ],
+    [
+     12,
+     6
+    ],
+    [
+     0,
+     8
+    ]
+   ],
+   "walkers": 2
+  }
+ ]
+}

@@ -30,6 +30,11 @@ the only files built on the game's own are in the ready-made example,
 - New game: the village entered from the world map at night, the character met, the quest taken and its bandits
   spawned and the reward paid ([PIPELINE.md](PIPELINE.md)). An earlier crash on arriving at night was a wrongly written moon light map.
 
+## The battle maps
+
+`layouts/mk_riverbed, mk_ravine, mk_mission, mk_terraces, mk_logging, mk_quarry.json`: see
+[PIPELINE.md](PIPELINE.md#several-battle-maps).
+
 ## Not tested or not done
 
 - Fast turns have not been tried in the game on the new buildings.

@@ -13,6 +13,7 @@ import re
 import sys
 import zipfile
 
+import battlelist
 from make_map import Installed
 
 NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_]*$')
@@ -112,12 +113,23 @@ def add_game(module, layout):
     town = 'Object^[%d:%s]' % (module.take('objects'), ident(game['id']))
     module.top.append('%s;\n' % town)
     register = ['RegisterMe(%s);' % q(name + '.ini'), 'SetOwner(2);']
+    methods = []
+    walking = [p for p in layout.get('patrols', []) if p.get('walkers')]
+    if len(walking) > 1:
+        raise SystemExit('%s: only one patrol route per map can be given walkers' % name)
+    for patrol in walking:
+        # a squad told to stand at a route's name is put on that route and walks it
+        route = str(patrol['name'])
+        methods.append(('LoadMe', module.phrase('%s::LoadMe' % ident(game['id']), [
+            'super.LoadMe();', '%s.BecomeNeutral(%s);' % (ENEMY, PLAYER), '%s.Resurrect();' % ENEMY,
+            '%s.Count = %d;' % (ENEMY, int(patrol['walkers'])), '%s.LocationInSector = %s;' % (ENEMY, q(route)),
+            '%s.MySector = %s;' % (ENEMY, town), '%s.LoadMe();' % ENEMY, '%s.BecomeHostile();' % ENEMY])))
     if game.get('battle'):
         if game.get('npcs') or game.get('quests'):
             raise SystemExit('a battle map is chosen by the game in a fight: it cannot hold characters or quests')
-        declare(module, town, RANDOM_SECTOR, [], [], register)
+        declare(module, town, RANDOM_SECTOR, [], methods, register)
     else:
-        declare(module, town, STD_SECTOR, [(0, 'CanBuildPatrol', '0')], [], register + ['Show();'])
+        declare(module, town, STD_SECTOR, [(0, 'CanBuildPatrol', '0')], methods, register + ['Show();'])
 
     people = {}
     for npc in game.get('npcs', []):
@@ -229,45 +241,52 @@ def actor_ini(game_dir, npc):
     return text.encode('cp1251')
 
 
-def battle_list(game_dir, pack):
-    """RandPatterns.ini with this map added to every colour's list, from the player's own copy."""
-    with zipfile.ZipFile(os.path.join(game_dir, 'Data', 'HardLife.zip')) as z:
-        names = {n.upper(): n for n in z.namelist()}
-        text = z.read(names['WORLDINI/RANDPATTERNS.INI']).decode('cp1251')
-    text, done = re.subn(r'(Sectors Count\s+)(\d+)([^\r\n]*?)[ \t]*(?=\r?\n|$)',
-                         lambda m: '%s%d%s "%s" ' % (m[1], int(m[2]) + 1, m[3], pack), text)
-    if not done:
-        raise SystemExit('RandPatterns.ini is not in the expected form')
-    return text.encode('cp1251')
-
-
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser()
-    ap.add_argument('layout')
+    ap.add_argument('layout', nargs='+', help='every map that should be in the game: the script is rebuilt whole')
     ap.add_argument('--game', required=True)
     ap.add_argument('--questkit', default=os.path.join(here, '..', '..', 'questkit'))
     ap.add_argument('--fix', action='append', help='your own quest fixes to keep (default: all in questkit/fixes)')
     ap.add_argument('--no-fixes', action='store_true', help='build without any fixes of your own')
     ap.add_argument('--install', action='store_true')
+    ap.add_argument('--drop', action='store_true', help='with --install: forget installed maps not named now')
     ap.add_argument('--remove', action='store_true', help='take the quest script and characters out again')
     args = ap.parse_args()
-    with open(args.layout, encoding='utf-8') as f:
-        layout = json.load(f)
+    layouts = []
+    for path in args.layout:
+        with open(path, encoding='utf-8') as f:
+            layouts.append(json.load(f))
+    names = [l['name'] for l in layouts]
+    clash = [(a, b) for a in names for b in names if a != b and a.lower() in b.lower()]
+    if clash or len(set(names)) != len(names):
+        raise SystemExit('map names must differ and not contain one another (the game matches by part of a name): %s' % clash)
     questkit = os.path.abspath(args.questkit)
     if not os.path.isfile(os.path.join(questkit, 'qkfix.py')):
         raise SystemExit('questkit not found at %s: clone 762-Quest-Editor and pass --questkit' % questkit)
     os.environ.setdefault('QK_GAME', args.game)
     sys.path.insert(0, questkit)
     import qkcore, qkfix, qkinstall
-    installed = Installed(args.game, layout['name'] + '_game')
+    record = os.path.join(args.game, 'mapkit_scripts.json')
+    before = []
+    if os.path.exists(record):
+        with open(record, encoding='utf-8') as f:
+            before = json.load(f)
 
     if args.remove:
         qkinstall.uninstall('HardLife')
-        installed.remove()
+        for name in set(before) | set(names):
+            Installed(args.game, name + '_game').remove()
+        battlelist.apply(args.game, added=[])
+        if os.path.exists(record):
+            os.remove(record)
         print('removed: the quest script and characters. Any fixes of your own went too - install them again.')
         return
 
+    missing = [n for n in before if n not in names]
+    if args.install and missing and not args.drop:
+        raise SystemExit('these maps are installed and would lose their script: %s. Name their layouts too, or '
+                         'pass --drop.' % ', '.join(missing))
     if args.install and args.fix is None and not args.no_fixes and qkinstall.manifest(qkinstall.module_dir('HardLife')):
         raise SystemExit('quest fixes are already installed and this replaces them. Name the ones to keep with '
                          '--fix (repeatable), or pass --no-fixes.')
@@ -285,7 +304,8 @@ def main():
     base_text = qkcore.Decompiler(qkcore.load_module('e6q', lang)).decompile()
 
     module = Module(text, base_text)
-    add_game(module, layout)
+    for layout in layouts:
+        add_game(module, layout)
     patched = module.result()
     out = qkfix.compile_module('HardLife', patched, os.path.join(work, 'patched'))
     header = qkfix.header_count_offset(mod)
@@ -297,12 +317,17 @@ def main():
     print('built', out + '.gen', '| fixes kept:', ', '.join(os.path.basename(x) for x in fixes) or 'none')
 
     if args.install:
-        files = {'Data/ActorsINI/%s.ini' % n['id']: actor_ini(args.game, n) for n in layout['game'].get('npcs', [])}
-        if layout['game'].get('battle'):
-            files['Data/WorldINI/RandPatterns.ini'] = battle_list(args.game, layout['name'])
-        installed.add(files)
+        for name in missing:
+            Installed(args.game, name + '_game').remove()
+        for layout in layouts:
+            files = {'Data/ActorsINI/%s.ini' % n['id']: actor_ini(args.game, n) for n in layout['game'].get('npcs', [])}
+            if files:
+                Installed(args.game, layout['name'] + '_game').add(files)
+        battlelist.apply(args.game, added=[l['name'] for l in layouts if l['game'].get('battle')])
         qkinstall.install('HardLife', os.path.dirname(out))
-        print('installed. Start a NEW GAME to get the town.')
+        with open(record, 'w', encoding='utf-8') as f:
+            json.dump(names, f)
+        print('installed %d maps. Start a NEW GAME to get them.' % len(names))
 
 
 if __name__ == '__main__':
