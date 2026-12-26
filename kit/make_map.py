@@ -42,6 +42,31 @@ def digest(path):
         return hashlib.md5(f.read()).hexdigest()
 
 
+def sector_stem(name, battle):
+    """File name (no .ini) of a map's sector.  The game only picks a sector for a fight if its settings file
+    name contains "Random" (DecideOnRandomSector), so a battle map's has to."""
+    return 'Random_' + name if battle else name
+
+
+def rename_battle_files(game, name):
+    """Give the sector files of a battle map installed by an earlier kit the name the game asks for."""
+    installed, changed = Installed(game, name), False
+    for suffix in ('.ini', '.ini.places'):
+        old, new = ('Data/WorldINI/Sectors/%s%s' % (stem, suffix) for stem in (name, sector_stem(name, True)))
+        if old not in installed.record or not os.path.exists(os.path.join(game, old)):
+            continue
+        if os.path.exists(os.path.join(game, new)):
+            os.remove(os.path.join(game, old))                  # already rebuilt under the new name
+            del installed.record[old]
+        else:
+            os.rename(os.path.join(game, old), os.path.join(game, new))
+            installed.record[new] = installed.record.pop(old)
+        changed = True
+    if changed:
+        installed.save()
+    return os.path.exists(os.path.join(game, 'Data/WorldINI/Sectors/%s.ini' % sector_stem(name, True)))
+
+
 class Installed:
     """What the kit has added to the game for one map.  Never overwrites or deletes anything else."""
 
@@ -193,9 +218,12 @@ def main():
             edited = os.path.splitext(args.layout)[0] + '.places'
             if os.path.exists(edited):                  # saved by the sector editor: it wins
                 places = read(edited)
-            files['Data/WorldINI/Sectors/%s.ini' % name] = ini
-            files['Data/WorldINI/Sectors/%s.ini.places' % name] = places
+            stem = sector_stem(name, game.get('battle'))
+            files['Data/WorldINI/Sectors/%s.ini' % stem] = ini
+            files['Data/WorldINI/Sectors/%s.ini.places' % stem] = places
         installed.add(files)
+        if game.get('battle'):
+            rename_battle_files(args.game, name)                # clears files under the old name
         print('copied %d files into the game' % len(files))
     if args.view:
         run(['pwsh', '-NoProfile', '-File', os.path.join(SCRIPTS, 'view_level.ps1'), '-Game', args.game, '-Level', name,

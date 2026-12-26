@@ -656,3 +656,12 @@ Static reading of `HLA.exe` (Ghidra) plus four runs on a copy of an old save:
   quest script, so Lua places the squad after that setup. Tried 2026-12-26: save and reload inside
   the sector keeps the map and the squad (active), but still no interface; HUD state 2, no merc selected.
   So timing alone is not shown to be the cause. Untried: clicking a merc in the world to select them.
+
+## Battle maps: two naming rules the game enforces (found 2026-12-26)
+
+- `RandPatterns.ini` names must be upper case: the search in the sector's pack path is case-sensitive.
+- The sector's settings file name must contain `Random` (`DecideOnRandomSector`, 0x69a810), so a battle map is
+  `Random_<name>.ini` / `.ini.places`.  The level itself keeps its own name.
+- Either mistake gives `Random_01` ("Jungle Road") every time.  The game's log then says
+  `Failed to DecideOnRandomSector` (second rule).  The name is stored in the save, so a rename needs a new game.
+- **Tested 2026-12-26:** with both rules met, an ambush loaded Coffee Terraces (`mk_terraces`).

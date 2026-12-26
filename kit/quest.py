@@ -14,7 +14,7 @@ import sys
 import zipfile
 
 import battlelist
-from make_map import Installed
+from make_map import Installed, rename_battle_files, sector_stem
 
 NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_]*$')
 STD_SECTOR, STD_SUBJECT, STD_QUEST = 'Object[555]', 'Object[1]', 'Object[813]'
@@ -112,7 +112,7 @@ def add_game(module, layout):
 
     town = 'Object^[%d:%s]' % (module.take('objects'), ident(game['id']))
     module.top.append('%s;\n' % town)
-    register = ['RegisterMe(%s);' % q(name + '.ini'), 'SetOwner(2);']
+    register = ['RegisterMe(%s);' % q(sector_stem(name, game.get('battle')) + '.ini'), 'SetOwner(2);']
     methods = []
     walking = [p for p in layout.get('patrols', []) if p.get('walkers')]
     if len(walking) > 1:
@@ -323,8 +323,12 @@ def main():
             files = {'Data/ActorsINI/%s.ini' % n['id']: actor_ini(args.game, n) for n in layout['game'].get('npcs', [])}
             if files:
                 Installed(args.game, layout['name'] + '_game').add(files)
-        battlelist.apply(args.game, added=[l['name'] for l in layouts if l['game'].get('battle')])
-        qkinstall.install('HardLife', os.path.dirname(out))
+        qkinstall.install('HardLife', os.path.dirname(out))       # first: it refuses while the game runs
+        battle = [l['name'] for l in layouts if l['game'].get('battle')]
+        unbuilt = [n for n in battle if not rename_battle_files(args.game, n)]
+        if unbuilt:
+            print('not installed yet, run make_map.py --install for: %s' % ', '.join(unbuilt))
+        battlelist.apply(args.game, added=battle)
         with open(record, 'w', encoding='utf-8') as f:
             json.dump(names, f)
         print('installed %d maps. Start a NEW GAME to get them.' % len(names))

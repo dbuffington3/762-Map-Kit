@@ -52,3 +52,9 @@ Every map in the list has a tick box, the kit's added ones first, then the game'
 ticked.  Unticking a map writes a loose `Data\WorldINI\RandPatterns.ini` without it (the archive is untouched, and
 ticking everything again removes the file when the kit has added no maps).  The choice is kept in
 `<game>\mapkit_battle.json`.
+
+Names in `RandPatterns.ini` must be in capitals (`MK_RAVINE`): the game's search is case-sensitive, and a name
+that matches nothing is silently replaced by `Random_01` ("Jungle Road").  The kit writes them that way.
+
+The same happens unless the sector's settings file name contains `Random` (the game checks it when it picks a
+map), so a battle map's files are `Random_<name>.ini` and `.ini.places`.  A rename needs a new game.

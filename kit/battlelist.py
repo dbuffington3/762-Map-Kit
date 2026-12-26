@@ -37,9 +37,11 @@ def state(game):
     return {'added': [], 'off': []}
 
 
+# The game upper-cases a sector's pack name and looks for the list's name in it with a case-sensitive search.  A
+# name that finds nothing gets the first random sector instead (Random_01, "Jungle Road"), so names go in upper case.
 def text(game, added, off):
     def line(match):
-        kept = [n for n in re.findall(r'"([^"]+)"', match[3]) if n not in off] + [n for n in added if n not in off]
+        kept = [n for n in re.findall(r'"([^"]+)"', match[3]) if n not in off] + [n.upper() for n in added if n not in off]
         if not kept:
             raise ValueError('every battle map would be switched off: leave at least one on')
         gap = re.match(r'\s*', match[3])[0] or ' '
