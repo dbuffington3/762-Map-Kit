@@ -48,6 +48,7 @@ them with a temporary script hook, because the save predated the walkers; from a
 
 ## Random battle maps
 
-Unticking a map writes a loose `Data\WorldINI\RandPatterns.ini` without it (the archive is untouched, and
+Every map in the list has a tick box, the kit's added ones first, then the game's.  At least one must stay
+ticked.  Unticking a map writes a loose `Data\WorldINI\RandPatterns.ini` without it (the archive is untouched, and
 ticking everything again removes the file when the kit has added no maps).  The choice is kept in
 `<game>\mapkit_battle.json`.

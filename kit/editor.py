@@ -273,7 +273,7 @@ class Game:
     def battles(self):
         state = battlelist.state(self.path)
         return {'shipped': [{'name': n, 'off': n in state['off']} for n in battlelist.names(self.path)],
-                'added': state['added']}
+                'added': [{'name': n, 'off': n in state['off']} for n in state['added']]}
 
 
 def checked(item):
@@ -346,7 +346,7 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == '/api/revert':
                 self.game.revert(body['id'])
             elif self.path == '/api/battles':
-                known = set(battlelist.names(self.game.path))
+                known = set(battlelist.names(self.game.path)) | set(battlelist.state(self.game.path)['added'])
                 battlelist.apply(self.game.path, off=[n for n in body['off'] if n in known])
             else:
                 return self.send(404, {'error': 'not found'})

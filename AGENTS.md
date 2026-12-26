@@ -636,3 +636,23 @@ analyzeHeadless.bat <project dir> <project> -process -noanalysis -readOnly -scri
 
 [svenvvv/io_scene_762level](https://github.com/svenvvv/io_scene_762level): a Blender add-on that exports level
 sources. Read for reference only; not used or tested here.
+
+## Lua and registering maps on an existing save (2026-12-26)
+
+Static reading of `HLA.exe` (Ghidra) plus four runs on a copy of an old save:
+
+- The game runs the Lua of the active mod's `HARDLIFE\lua\main.lua` (on the test machine, a mod's, not `Data\`).
+- The script functions are in the Lua table `UserFuncs` (`UserFuncs.LoadGlobalMonster(ini, place)`).
+- The plain globals `RegisterSector`, `ForceLoadSector`, `CreatePlayerPatrol`, `CreateGlobalMonster` and
+  `LoadGlobalMonster` are a second set (`LuaOnline_*`). `RegisterSector` worked: the map appeared on the world map
+  and could be entered. The global `LoadGlobalMonster` returned nothing and placed nobody.
+- `UserFuncs.LoadGlobalMonster("ActorsINI\\player.ini", "exit place")` (the folder prefix is required; -1 means not
+  found) moved all three squad members into the village, active. **No squad interface appeared**, so the map could
+  not be played.
+- A map registered this way stays in a save made afterwards. **Not known:** what brings up the interface.
+- Why (static reading, inferred): `SectorData::LoadSector` (retail 0x6a5460) throws the immediate event
+  `Loaded sector <name>` early, where the quest script places the squad, and only afterwards picks the selected
+  merc, calls `ChangeHUD(hsMain)`, aims the camera and queues `Sector loaded`. Immediate events go only to the
+  quest script, so Lua places the squad after that setup. Tried 2026-12-26: save and reload inside
+  the sector keeps the map and the squad (active), but still no interface; HUD state 2, no merc selected.
+  So timing alone is not shown to be the cause. Untried: clicking a merc in the world to select them.

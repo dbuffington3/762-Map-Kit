@@ -50,7 +50,7 @@
   <label><input type="checkbox" id="showNamed" checked> named spots (quests, jobs)</label>
 
   <h3>Random battle maps</h3>
-  <div class="hint">Untick a map of the game's to stop it being picked in an ambush.</div>
+  <div class="hint">Untick a map to stop it being picked in an ambush.</div>
   <div id="battles"></div>
 
   <h3>Mouse and keys</h3>
@@ -427,11 +427,12 @@ async function list(keep) {
 async function battles() {
   const data = await api('/api/battles'), box = $('battles');
   box.textContent = '';
-  if (data.added.length) {
-    const div = document.createElement('div'); div.textContent = 'Kit maps in the list: ' + data.added.join(', ');
-    div.className = 'hint'; box.append(div);
-  }
-  for (const map of data.shipped) {
+  const heading = text => {
+    const div = document.createElement('div'); div.textContent = text; div.className = 'hint'; box.append(div);
+  };
+  if (data.added.length) heading('Added by the kit');
+  for (const map of [...data.added, {title: "The game's own"}, ...data.shipped]) {
+    if (map.title) { if (data.added.length) heading(map.title); continue; }
     const label = document.createElement('label'), check = document.createElement('input');
     check.type = 'checkbox'; check.checked = !map.off; check.value = map.name;
     check.onchange = async () => {

@@ -39,7 +39,7 @@ def state(game):
 
 def text(game, added, off):
     def line(match):
-        kept = [n for n in re.findall(r'"([^"]+)"', match[3]) if n not in off] + list(added)
+        kept = [n for n in re.findall(r'"([^"]+)"', match[3]) if n not in off] + [n for n in added if n not in off]
         if not kept:
             raise ValueError('every battle map would be switched off: leave at least one on')
         gap = re.match(r'\s*', match[3])[0] or ' '
@@ -55,6 +55,8 @@ def apply(game, added=None, off=None):
     now = state(game)
     added = list(now['added'] if added is None else added)
     off = list(now['off'] if off is None else off)
+    known = set(names(game)) | set(added)
+    off = [n for n in off if n in known]      # forget maps that have been removed
     loose, record = os.path.join(game, LOOSE), os.path.join(game, STATE)
     if os.path.exists(loose) and not os.path.exists(record):
         raise ValueError('%s exists and was not made by the kit; nothing changed' % LOOSE)
