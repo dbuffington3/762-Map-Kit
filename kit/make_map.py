@@ -136,7 +136,7 @@ def battle_text(spots, patrols, cx, cz):
     return ''.join(out)
 
 
-def sector_files(layout, places, pos, named=None, extra=None):
+def sector_files(layout, places, pos, named=None, extra=None, exits=None):
     """The world-map sector: its description and its entry, exit and vehicle places."""
     title = layout.get('title', layout['name'])
     # pos None: a battle map, hidden, that the game picks when a patrol catches the squad
@@ -144,7 +144,7 @@ def sector_files(layout, places, pos, named=None, extra=None):
         title, layout['name'], layout.get('description', title), '%g %g' % tuple(pos) if pos else 'Random', bool(pos))
     cx, cz = sum(p[0] for p in places) / len(places), sum(p[2] for p in places) / len(places)
     out = ['Place  "entry"%g %g %g \r\nRadius  2 \r\nLookAt  %g %g %g \r\n' % (x, y, z, cx, y, cz) for x, y, z in places]
-    out += ['ExitPlace  %g %g %g \r\nRadius  3 \r\n' % tuple(p) for p in places]
+    out += ['ExitPlace  %g %g %g \r\nRadius  3 \r\n' % tuple(p) for p in exits or places]
     for x, y, z in places:
         ax, az = (7, 0) if abs(z - cz) > abs(x - cx) else (0, 7)
         out.append('CarPlace  %g %g %g \r\nRadius  3 \r\nLookAt  %g %g %g \r\n' % (
@@ -172,6 +172,8 @@ def main():
     ap.add_argument('--remove', action='store_true', help='take this level out of the game again')
     ap.add_argument('--sector', nargs=2, type=float, metavar=('X', 'Y'),
                     help='with --install: also add a world-map square at this position')
+    ap.add_argument('--mesh', help='build from this .glb (and its .mesh.json) instead of the layout\'s own geometry')
+    ap.add_argument('--save-mesh', action='store_true', help='copy the geometry to meshes\\<name>.glb for editing')
     args = ap.parse_args()
     with open(args.layout, encoding='utf-8') as f:
         layout = json.load(f)
@@ -189,11 +191,18 @@ def main():
         shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(out)
     os.makedirs(pack)
-    print('build');    run([sys.executable, os.path.join(HERE, 'build.py'), args.layout, work])
+    print('build');    run([sys.executable, os.path.join(HERE, 'build.py'), args.layout, work]
+                         + ([os.path.abspath(args.mesh)] if args.mesh else []))
+    if args.save_mesh:
+        folder = os.path.join(HERE, '..', 'meshes')
+        os.makedirs(folder, exist_ok=True)
+        for suffix in ('.glb', '.mesh.json'):
+            shutil.copyfile(os.path.join(work, name + suffix), os.path.join(folder, name + suffix))
+        print('saved meshes\\%s.glb' % name)
     print('light map layout');    run([sys.executable, os.path.join(HERE, 'lightmap.py'), src])
     print('compile')
     run(['pwsh', '-NoProfile', '-File', os.path.join(SCRIPTS, 'compile_level.ps1'), '-Game', args.game,
-         '-Source', src, '-Out', out], show=['rror'])
+         '-Source', src, '-Out', out, '-TimeoutSeconds', '900'], show=['rror'])     # large maps are slow
     print('bake')
     run([blender(), '--background', '--factory-startup', '--python', os.path.join(HERE, 'bake.py'), '--', src, out],
         show=['baked', 'Error'])
@@ -213,8 +222,9 @@ def main():
         if args.install and (pos or game.get('battle')):
             with open(os.path.join(work, 'places.json'), encoding='utf-8') as f, \
                     open(os.path.join(work, 'named.json'), encoding='utf-8') as g, \
-                    open(os.path.join(work, 'spots.json'), encoding='utf-8') as h:
-                ini, places = sector_files(layout, json.load(f), pos, json.load(g), json.load(h))
+                    open(os.path.join(work, 'spots.json'), encoding='utf-8') as h, \
+                    open(os.path.join(work, 'exits.json'), encoding='utf-8') as i:
+                ini, places = sector_files(layout, json.load(f), pos, json.load(g), json.load(h), json.load(i))
             edited = os.path.splitext(args.layout)[0] + '.places'
             if os.path.exists(edited):                  # saved by the sector editor: it wins
                 places = read(edited)

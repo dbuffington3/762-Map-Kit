@@ -7,8 +7,7 @@ and off.
 
     python kit/editor.py --game "<game>"
 
-It serves `http://127.0.0.1:8765/` to this computer only and opens it.  Python's standard library is all it
-needs.  It works on every sector whose level is loose in `Data\Media.pack`, the game's own and the kit's.
+It serves `http://127.0.0.1:8765/` to this computer only and opens it.  It needs Python 3 with numpy.  It works on every sector whose level is loose in `Data\Media.pack`, the game's own and the kit's.
 
 ## Using it
 
@@ -21,6 +20,17 @@ Right-drag or space-drag pans, the wheel zooms.  Heights are worked out on savin
 `<game>\mapkit_editor.json`).  For a kit map, Save also writes `layouts\<name>.places`, which `make_map.py`
 then uses instead of the positions in the layout, so a rebuild keeps the work.  Delete that file to go back to
 the layout's `battle_places`.
+
+**That file replaces every position in the layout**: fighters, ambush starts, entry and exit points.  So after
+changing a map's ground or buildings in its layout, delete (or redo) `layouts\<name>.places`, or the old positions
+will be used on the new ground.
+
+In a layout, `entries` are where a squad arrives and, unless the layout has an `exits` list, also where it leaves.
+In the editor, Entry and Exit are separate marks and can be moved apart.  Leaving a kit map through an exit has not
+been tried in the game.
+
+Give an ambush map all four ambush starts.  Every one of the game's own maps that has them has exactly four
+(18 of its `.places` files); what the game does with fewer has not been tried, and the editor warns.
 
 ## What the marks mean
 
@@ -52,6 +62,24 @@ Every map in the list has a tick box, the kit's added ones first, then the game'
 ticked.  Unticking a map writes a loose `Data\WorldINI\RandPatterns.ini` without it (the archive is untouched, and
 ticking everything again removes the file when the kit has added no maps).  The choice is kept in
 `<game>\mapkit_battle.json`.
+
+To take a map out of the random ambushes, untick it; to put it back, tick it.  It saves at once, with the game closed
+or not.  When the game re-reads the list, and whether an existing save picks up the change, has not been tried.
+
+The editor cannot create a map in the list or delete one.
+
+**Add a map of your own.**  Its layout needs `"battle": true` under `game`.  Build and install the level, then
+install the scripts for every kit town and battle map you want, which writes the list.  Then start a new game.
+
+    python kit/make_map.py layouts/<name>.json --game "<game>" --work <empty folder> --install
+    python kit/quest.py layouts/village.json layouts/<name>.json <other maps> --game "<game>" --questkit <folder> --install
+
+(`--fix` or `--no-fixes` as in the README.)
+
+**Delete a kit map for good.**  Run `quest.py --install` again naming only the maps you keep, with `--drop`; that
+takes it off the list.  Then `make_map.py layouts/<name>.json --game "<game>" --work <folder> --remove` removes its
+files.  Do not use `make_map.py --remove` alone: the name stays in the list, and an ambush that picks it gets
+"Jungle Road" instead.  The game's own maps can only be unticked.
 
 Names in `RandPatterns.ini` must be in capitals (`MK_RAVINE`): the game's search is case-sensitive, and a name
 that matches nothing is silently replaced by `Random_01` ("Jungle Road").  The kit writes them that way.

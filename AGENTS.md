@@ -47,7 +47,7 @@ For a new map from a layout file (geometry, lighting, walking grid in one comman
 | Squad arrives at the chosen entry point | **Unverified** |
 | Leaving through an exit point | **Untested** |
 | Six battle maps: compiled, installed, loaded in the level viewer (2026-12-25) | Proven in game |
-| An ambush actually picking a kit battle map, and playing on it | **Untested** |
+| An ambush actually picking a kit battle map, and playing on it | Tested in the game (Coffee Terraces, the ravine) |
 | Patrol route walked by spawned bandits (`PatrolPath` + `LocationInSector`) | Proven in game, village, via a test hook |
 | Walkers from a new game (`patrols[].walkers`) | **Untested** (the same calls, attached as `LoadMe`) |
 | Sector editor: open, move, add route, save, revert | Proven in the browser; one saved route walked in game |
@@ -424,6 +424,7 @@ Ask the owner before committing an example (rule 2) and again before pushing.
 | "failed to load minimap" | no `MINIMAP.TGA` in the pack |
 | "Sector package ... not found" | level files missing from `Data\Media.pack` |
 | Black after the first camera move | no `LEVELCAMPHYS` box, or it does not enclose the level |
+| Portrait double-click and the "heard a noise" icon do not move the camera | the camera box is the farthest thing from the world's zero, so the game's rays stop short of its wall; add the grid speck (below) |
 | Nobody can walk | no `marks.cp` points at the ground's height (keep ground near -8.2) |
 | Squad far off the new geometry after redirecting a sector | saves keep world positions; see `testsave.py` |
 | Cannot lean at a corner | no turn point, or it has no link ("no way in") |
@@ -480,8 +481,14 @@ A record:
 `GroupStart` / `GroupEnd` nest buildings and their floors. Shipped levels keep their compiled `index.s3p`
 in nearly this grammar, so any `Data\Media.pack\*.azp` is a source of real examples.
 
-The camera box, in `PhysicsGeom\index.s3p` only: `LEVELCAMPHYS NOCP m<n>.mesh "EO<n>CamBox" coord=0.0 0.0 0.0`,
+The camera box, in `PhysicsGeom\index.s3p` only: `CAMPHYS LEVELCAMPHYS NOCP m<n>.mesh "EO<n>CamBox" coord=0.0 0.0 0.0`,
 a closed box with inward faces. The engine casts six rays and needs each to hit it.
+
+**The grid speck (required with the box).** The game sizes its collision grid from the farthest vertex from the
+world's zero (x or z) and cuts every ray off at 99% of that. If the box wall is that farthest vertex, no ray can
+reach it, the game decides every camera spot is outside the level, and jumping to a character or a noise does
+nothing. Add one tiny `NOCP` triangle in `PhysicsGeom` about 4% beyond the box's farthest wall
+(`grid_marker` in `kit/build.py`). Confirmed in the game on 2026-12-26.
 
 Light: `Omni <x> <y> <z>  Range 14.0  Color 65021 65535 29812  Intensity 1.5`. `Spot`, `Direct`, `Torch`
 also exist (untested).

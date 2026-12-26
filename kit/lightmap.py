@@ -160,6 +160,10 @@ def main(src, density=4.0):
             charts.append({'name': r['name'], 'faces': group, 'tri': tri, 'normal': n,
                            'flat': np.stack((tri @ u, tri @ v), axis=-1),
                            'ground': texture.lower().startswith('ground'), 'far': 'Far' in r['name']})
+    # a big map cannot have the full resolution: start near what fits, or every step down is a whole layout again
+    area = sum(np.prod(np.ptp(c['flat'].reshape(-1, 2), axis=0)) * (0.6 if c['ground'] else 1.0) ** 2
+               * (0.14 if c['far'] else 1.0) ** 2 * (0.15 if c['normal'][1] < -0.9 else 1.0) ** 2 for c in charts)
+    density = min(density, (MAX_PAGES * PAGE * PAGE * 0.7 / max(area, 1.0)) ** 0.5)
     while True:
         sizes, scales, places, count = layout(charts, density)
         if count <= MAX_PAGES:

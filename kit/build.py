@@ -18,6 +18,7 @@ sys.path[:0] = [HERE, os.path.join(HERE, '..', 'scripts')]
 import assets
 import gamemodels
 import images
+import meshfile
 import terrain as land
 import walk
 
@@ -26,6 +27,7 @@ import walk
 CX, GROUND, CZ = -82.0, -8.2, -98.0
 TEXTURES = {'flat': 'ground_dirt_j03', 'grass': 'ground_grass_j13', 'rock': 'ground_stone@rock002j'}
 BLEND = ['ground_grass_j13', 'ground_sand_j03', 'ground_dirt_j03']      # jungle floor, packed earth, dark soil
+HILLS = ['ground_grass_j13', 'ground_stone@rock002a', 'ground_grass_j04']   # hills: grass, rock, undergrowth
 
 
 def move(p):
@@ -89,6 +91,8 @@ def place_all(layout, ground, rng):
             local = assets.ASSETS[name](random.Random(rng.randrange(1 << 30)), **group.get('options', {}))
             x, z = rng.uniform(x0, x1), rng.uniform(z0, z1)
             yaw = rng.uniform(0, math.tau) if group.get('turn', 'any') == 'any' else math.pi / 2 * rng.randrange(4)
+            if layout.get('sheer') and walk.World(ground.height, []).cliff(x, z):
+                continue
             piece = local.place(x, ground.height(x, z), z, yaw)
             if piece.solids:
                 xs = [s.cx for s in piece.solids]
@@ -115,6 +119,64 @@ def place_all(layout, ground, rng):
     return placed
 
 
+def road_surface(ground, road):
+    """A paved strip laid on the ground along a road ('surface': texture name)."""
+    piece = assets.geom.Piece()
+    mesh = piece.mesh(road['surface'], 1, 'road')
+    half, edge = road['width'] / 2, ground.half - 0.1
+    path, way = [], 0.0
+    for a, b in zip(road['points'], road['points'][1:]):
+        leg = math.dist(a, b)
+        for k in range(int(leg)):
+            t = k / int(leg)
+            path.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+    path.append(tuple(road['points'][-1]))
+    across = max(2, int(road['width']))
+    last = None
+    for k, p in enumerate(path):
+        q, r = path[max(k - 2, 0)], path[min(k + 2, len(path) - 1)]
+        dx, dz = r[0] - q[0], r[1] - q[1]
+        nx, nz = dz / math.hypot(dx, dz), -dx / math.hypot(dx, dz)
+        if k:
+            way += math.dist(p, path[k - 1])
+        row = []
+        for i in range(across + 1):
+            s = -half + 2 * half * i / across
+            x, z = (max(-edge, min(edge, c)) for c in (p[0] + nx * s, p[1] + nz * s))
+            row.append(((x, ground.height(x, z) + 0.06, z), (s / 4.0, way / 4.0)))
+        if last:
+            for i in range(across):
+                quad = [last[i], last[i + 1], row[i + 1], row[i]]
+                if quad[0][0] != quad[3][0]:
+                    mesh.poly([v[0] for v in quad], [v[1] for v in quad], (0, 1, 0))
+        last = row
+    return piece
+
+
+def hill_blend(ground, seed, size=512):
+    """Which texture shows where on the hills around the map: red = bare rock (steep and high ground, ragged
+    edged), alpha = dense dark undergrowth in patches.  Same shader as the playing area's ground."""
+    noise = land.Noise(seed + 23)
+    reach = ground.half + land.SKIRT
+    cell = 2 * reach / size
+    heights = [[ground.height(-reach + (i + 0.5) * cell, -reach + (j + 0.5) * cell) for i in range(size)]
+               for j in range(size)]
+    rgba = bytearray(size * size * 4)
+    for j in range(size):
+        z = -reach + (j + 0.5) * cell
+        for i in range(size):
+            x = -reach + (i + 0.5) * cell
+            slope = math.hypot(heights[j][min(i + 1, size - 1)] - heights[j][max(i - 1, 0)],
+                               heights[min(j + 1, size - 1)][i] - heights[max(j - 1, 0)][i]) / (2 * cell)
+            ragged = noise.at(x, z, 14) * 0.9 + noise.at(x, z, 4) * 0.45
+            away = min(1.0, ground.outside(x, z) / 14.0)          # none where the hills meet the playing area
+            rock = away * land._smooth((slope + ragged - 0.9) / 0.4)
+            scrub = away * land._smooth((noise.at(x + 57, z - 91, 11) * 2.4 + 0.45)) * (1 - rock)
+            at = (j * size + i) * 4
+            rgba[at:at + 4] = bytes((int(rock * 255), int(rock * 255), int(rock * 255), int(scrub * 230)))
+    return size, size, bytes(rgba)
+
+
 def _to_segment(p, a, b):
     ax, az = a
     dx, dz = b[0] - ax, b[1] - az
@@ -131,8 +193,7 @@ def records(placed, ground_meshes, forest):
         if not mesh.faces:
             return
         out.append({'name': name, 'words': words, 'group': group, 'far': far, 'leaf': transparent, 'texture': texture,
-                    'middle': 'Transparent 1 "%s.tga" "%s.tga"' % (texture, texture) if transparent else '',
-                    'mesh': gamemodels._mesh_text(name, [move(p) for p in mesh.verts], mesh.faces, mesh.uvs, texture + '.tga')})
+                    'shape': mesh})
 
     for name, texture, mesh, far in ground_meshes:
         add('EO%d%s' % (4999 if not far else 5000, name), mesh, texture, far=far)
@@ -159,6 +220,25 @@ def records(placed, ground_meshes, forest):
                 add('EO%dProp%d' % (7000, k) + ('_%d' % part if part else ''), piece, texture)
     out.sort(key=lambda r: (r['group'] is not None, r['group'] or (0, 0)))
     return out, buildings
+
+
+def _pieces(r):
+    """An edited record, cut up if it is now too big for one light-map page."""
+    if r['leaf'] or len(r['shape'].faces) <= 6000:
+        yield r
+        return
+    for k, part in enumerate(_split(r['shape'], 6000)):
+        yield dict(r, shape=part, name=r['name'] + ('_s%d' % k if k else ''))
+
+
+def _footprints(records):
+    """[(number, x0, z0, x1, z1)] of the buildings, from their ground-floor meshes."""
+    found = {}
+    for r in records:
+        if r['group'] and r['group'][1] == 1:
+            found.setdefault(r['group'][0], []).extend(r['shape'].verts)
+    return [(n, min(p[0] for p in v), min(p[2] for p in v), max(p[0] for p in v), max(p[2] for p in v))
+            for n, v in sorted(found.items())]
 
 
 def _split(mesh, limit):
@@ -190,6 +270,11 @@ def _merge(merged, piece, big=False):
             m.faces.append((n, n + 1, n + 2))
 
 
+def mesh_text(r):
+    shape = r['shape']
+    return gamemodels._mesh_text(r['name'], [move(p) for p in shape.verts], shape.faces, shape.uvs, r['texture'] + '.tga')
+
+
 def index(root, sub, recs, extra=''):
     lines, open_group = [], None
     for k, r in enumerate(recs):
@@ -200,13 +285,28 @@ def index(root, sub, recs, extra=''):
             if g is not None:
                 lines += ([] if open_group and g[0] == open_group[0] else ['GroupStart']) + ['GroupStart']
             open_group = g
-        lines.append(' '.join(x for x in (r['words'], 'm%d.mesh' % k, r['middle'], '"%s"' % r['name'],
+        middle = 'Transparent 1 "%s.tga" "%s.tga"' % (r['texture'], r['texture']) if r['leaf'] else ''
+        lines.append(' '.join(x for x in (r['words'], 'm%d.mesh' % k, middle, '"%s"' % r['name'],
                                           'coord=0.0 0.0 0.0') if x))
-        put(root, os.path.join(sub, 'm%d.mesh' % k), r['mesh'])
+        put(root, os.path.join(sub, 'm%d.mesh' % k), mesh_text(r))
     if open_group is not None:
         lines += ['GroupEnd', 'GroupEnd']
     put(root, os.path.join(sub, 'index.s3p'),
-        'Version 3\n%d\n' % (len(recs) + bool(extra)) + ''.join(x + '\n' for x in lines) + extra)
+        'Version 3\n%d\n' % (len(recs) + extra.count('\n')) + ''.join(x + '\n' for x in lines) + extra)
+
+
+def grid_marker(name, half, low):
+    """A speck beyond the camera box's farthest wall.
+
+    The game sizes its collision grid from the farthest vertex from the world's zero and cuts every ray off at 99%
+    of that.  If the camera box is the farthest thing, the rays stop short of its outer wall, the game decides the
+    camera is outside the level and refuses every camera jump (portrait double-click, heard noise)."""
+    corners = (move((-half, low, -half)), move((half, low, half)))
+    far = 1.04 * max(abs(p[k]) for p in corners for k in (0, 2))
+    y = corners[0][1]
+    mesh = assets.geom.Mesh()
+    mesh.poly([(-far, y, -far), (-far + 0.1, y, -far), (-far, y, -far + 0.1)], [(0, 0)] * 3, (0, 1, 0))
+    return gamemodels._mesh_text(name, mesh.verts, mesh.faces, mesh.uvs, TEXTURES['flat'] + '.tga')
 
 
 def camera_box(name, half, low, high):
@@ -299,7 +399,7 @@ def minimap(ground, placed, half, scale):
 
 
 # ------------------------------------------------------------------------------------------ the level
-def build(layout_path, work):
+def build(layout_path, work, edited=None):
     with open(layout_path, encoding='utf-8') as f:
         layout = json.load(f)
     name = layout['name']
@@ -309,18 +409,36 @@ def build(layout_path, work):
     src, media = os.path.join(work, 'src'), os.path.join(work, 'media')
 
     ground = land.Terrain(half, seed, [tuple(h) for h in layout.get('hills', [])], layout.get('peak', 46.0),
-                          layout.get('channels', []), layout.get('plateaus', []))
+                          layout.get('channels', []), layout.get('plateaus', []),
+                          layout.get('relief', []), layout.get('roads', []))
+    if layout.get('sheer'):
+        ground.use_drawn(1.0)
     placed = place_all(layout, ground, rng)
     splat = layout.get('blend', True)
     textures = dict(TEXTURES, **layout.get('textures', {}))
     meshes = land.ground_meshes(ground, textures)
-    geom_records, buildings = records(placed, meshes, land.forest(ground, seed))
+    surfaces = [road_surface(ground, r) for r in layout.get('roads', []) if r.get('surface')]
+    geom_records, buildings = records(placed + surfaces, meshes,
+                                      land.forest(ground, seed) if layout.get('forest') else assets.geom.Piece())
 
     doors = [d for p in placed for d in p.doors]
-    solids = [s for p in placed for s in p.solids]
-    tris = [tuple(m.verts[i] for i in face) for p in placed for (t, level, kind), m in p.meshes.items()
-            if kind == 'solid' and level == 1 for face in m.faces]
-    world = walk.World(ground.height, solids)
+    if edited:                                          # geometry from a .glb someone has worked on
+        geom_records, doors = meshfile.load(edited)
+        geom_records = [part for r in geom_records for part in _pieces(r)]
+        world = meshfile.MeshWorld(geom_records, half)
+        buildings = _footprints(geom_records)
+        tris = [tuple(r['shape'].verts[i] for i in face) for r in geom_records
+                if not r['leaf'] and not r['name'].startswith(meshfile.GROUND) and 'Far' not in r['name'] and 'INNER' not in r['words']
+                and not (r['group'] and r['group'][1] > 1) for face in r['shape'].faces]
+        ground.height = world.height                    # places, lamps and the map picture follow the edit
+    else:
+        solids = [s for p in placed for s in p.solids]
+        tris = [tuple(m.verts[i] for i in face) for p in placed for (t, level, kind), m in p.meshes.items()
+                if kind == 'solid' and level == 1 for face in m.faces]
+        world = walk.World(ground.height, solids)
+        world.sheer = layout.get('sheer', False)
+    os.makedirs(work, exist_ok=True)
+    meshfile.save(os.path.join(work, name + '.glb'), geom_records, doors)
     points, links = walk.grid(world, half - 1.0, buildings, doors, tris)
     start = min(range(len(points)), key=lambda k: math.dist(points[k][:2], layout.get('start', (0, 0))))
     seen = walk.reachable(links, start)
@@ -330,11 +448,15 @@ def build(layout_path, work):
 
     top = max(ground.height(x, z) for x in range(-int(half + land.SKIRT), int(half + land.SKIRT), 6)
               for z in range(-int(half + land.SKIRT), int(half + land.SKIRT), 6))
+    low = min(-4.0, min(ground.height(x, z) for x in range(-int(half), int(half) + 1, 4)
+                        for z in range(-int(half), int(half) + 1, 4)))
     phys = [r for r in geom_records if not r['leaf']]
     index(src, '', geom_records)
     n = len(phys)
-    index(src, 'PhysicsGeom', phys, 'LEVELCAMPHYS NOCP m%d.mesh "EO9999CamBox" coord=0.0 0.0 0.0\n' % n)
-    put(src, os.path.join('PhysicsGeom', 'm%d.mesh' % n), camera_box('EO9999CamBox', half + land.SKIRT + 20, -12, top + 30))
+    index(src, 'PhysicsGeom', phys, 'CAMPHYS LEVELCAMPHYS NOCP m%d.mesh "EO9999CamBox" coord=0.0 0.0 0.0\n' % n
+          + 'NOCP m%d.mesh "EO9998GridEdge" coord=0.0 0.0 0.0\n' % (n + 1))
+    put(src, os.path.join('PhysicsGeom', 'm%d.mesh' % n), camera_box('EO9999CamBox', half + land.SKIRT + 20, low - 8, top + 30))
+    put(src, os.path.join('PhysicsGeom', 'm%d.mesh' % (n + 1)), grid_marker('EO9998GridEdge', half + land.SKIRT + 20, low - 8))
 
     lamps = []
     for item in layout.get('lamps', []):
@@ -362,10 +484,20 @@ def build(layout_path, work):
         for r in geom_records:
             if r['name'].startswith('EO4999'):
                 put(src, r['name'].upper() + '.GROUND', text)
+        put(media, os.path.join(name, 'hill_blend.tga'), images.tga_write(hill_blend(ground, seed)))
+        text = 'Version  1 \n\nKMap  "%s\\hill_blend.tga"\n' % name
+        for k, texture in enumerate(layout.get('hill_textures', HILLS)):
+            text += 'Layer%d  "%s.tga"\nTiling  %d \n' % (k, texture, round(2 * (half + land.SKIRT) / 7.0))
+        text += 'MoveScale  0 0 1 1 \n'
+        for r in geom_records:
+            if r['far'] and 'FarHill' in r['name']:
+                put(src, r['name'].upper() + '.GROUND', text)
 
     # where a squad arrives and leaves, for a world-map sector: [{'at': [x, z, y]}] in the game's world
     entries = layout.get('entries', [[0, -half + 4], [half - 4, 0], [0, half - 4], [-half + 4, 0]])
     put(work, 'places.json', json.dumps([list(move((x, ground.height(x, z), z))) for x, z in entries]).encode())
+    put(work, 'exits.json', json.dumps([list(move((x, ground.height(x, z), z)))
+                                        for x, z in layout.get('exits', entries)]).encode())
     named = {k: list(move((x, ground.height(x, z), z))) for k, (x, z) in layout.get('game', {}).get('places', {}).items()}
     put(work, 'named.json', json.dumps(named).encode())
 
@@ -390,4 +522,4 @@ def build(layout_path, work):
 
 
 if __name__ == '__main__':
-    build(*sys.argv[1:3])
+    build(*sys.argv[1:4])

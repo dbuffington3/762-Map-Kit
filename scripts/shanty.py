@@ -685,6 +685,15 @@ def camera_box(name):
     return gamemodels._mesh_text(name, mesh.verts, mesh.faces, mesh.uvs, 'ground_sand@sh_dirt.tga')
 
 
+def grid_marker(name):
+    """A speck beyond the camera box's farthest wall, so the game's rays reach that wall (docs/FORMATS.md)."""
+    far = 1.04 * (256 + max(abs(CX), abs(CZ)))
+    mesh = outpost.Mesh()
+    mesh.poly([(-far, GROUND - 4, -far), (-far + 0.1, GROUND - 4, -far), (-far, GROUND - 4, -far + 0.1)],
+              [(0, 0)] * 3, (0, 1, 0))
+    return gamemodels._mesh_text(name, mesh.verts, mesh.faces, mesh.uvs, 'ground_sand@sh_dirt.tga')
+
+
 def index(root, sub, recs, extra=''):
     lines, open_group = [], None
     for k, r in enumerate(recs):
@@ -700,7 +709,7 @@ def index(root, sub, recs, extra=''):
     if open_group is not None:
         lines += ['GroupEnd', 'GroupEnd']
     put(root, os.path.join(sub, 'index.s3p'),
-        'Version 3\n%d\n' % (len(recs) + bool(extra)) + ''.join(x + '\n' for x in lines) + extra)
+        'Version 3\n%d\n' % (len(recs) + extra.count('\n')) + ''.join(x + '\n' for x in lines) + extra)
 
 
 def preview(town, points, links, path, scale=9, half=HALF):
@@ -777,8 +786,10 @@ def build(root, texture_dir, picture):
     phys = [dict(r) for r in geom]
     index(root, '', geom)
     n = len(phys)
-    index(root, 'PhysicsGeom', phys, 'LEVELCAMPHYS NOCP m%d.mesh "EO9999CamBox" coord=0.0 0.0 0.0\n' % n)
+    index(root, 'PhysicsGeom', phys, 'CAMPHYS LEVELCAMPHYS NOCP m%d.mesh "EO9999CamBox" coord=0.0 0.0 0.0\n' % n
+          + 'NOCP m%d.mesh "EO9998GridEdge" coord=0.0 0.0 0.0\n' % (n + 1))
     put(root, os.path.join('PhysicsGeom', 'm%d.mesh' % n), camera_box('EO9999CamBox'))
+    put(root, os.path.join('PhysicsGeom', 'm%d.mesh' % (n + 1)), grid_marker('EO9998GridEdge'))
     put(root, 'LevelBuild.cfg', 'ProcessSamples ' + '1 ' * 16 + '\n')
     put(root, os.path.join('Spots', 'Spots.dir'), 'END\n')
     put(root, 'Torch.ini', 'ALIF 2\nCount 0\n')

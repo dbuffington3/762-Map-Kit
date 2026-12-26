@@ -16,6 +16,8 @@ PLAIN, CORNER = bytes((1, 0, 1, 0)), bytes((1, 1, 1, 1))
 
 
 class World:
+    sheer = False                 # leave no walking points on cliff faces
+
     def __init__(self, height, solids):
         self.height = height
         self.cells = collections.defaultdict(list)
@@ -37,6 +39,10 @@ class World:
                 if any(s.y1 > h + 0.45 and s.y0 < h + 1.7 and s.near(x, z, gap) for s in near):
                     return True
         return False
+
+    def cliff(self, x, z):
+        h = self.height
+        return max(abs(h(x + 0.35, z) - h(x - 0.35, z)), abs(h(x, z + 0.35) - h(x, z - 0.35))) > 0.65
 
     def steep(self, a, b):
         steps = max(1, int(math.dist(a, b) / 0.25))
@@ -80,7 +86,7 @@ def grid(world, half, footprints, doors, tris):
     for i in range(-span, span):
         for j in range(-span, span):
             x, z = i + 0.5, j + 0.5
-            if not world.blocked((x, z), (x, z), 0.28):
+            if not world.blocked((x, z), (x, z), 0.28) and not (world.sheer and world.cliff(x, z)):
                 add(x, z)
     for x, z, ox, oz in doors:                             # a narrow door needs its own points
         for far in (-0.6, 0.0, 0.6):

@@ -213,11 +213,13 @@ class Game:
                 continue
             with open(manifest, encoding='utf-8') as f:
                 listed = json.load(f)
-            if isinstance(listed, dict) and rel in listed:
+            # the editor works in lower case; the record keeps the file's own spelling (Random_<name>.ini)
+            held = next((k for k in listed if k.lower() == rel.lower()), None) if isinstance(listed, dict) else None
+            if held:
                 if data is None:
-                    del listed[rel]
+                    del listed[held]
                 else:
-                    listed[rel] = hashlib.md5(data).hexdigest()
+                    listed[held] = hashlib.md5(data).hexdigest()
                 with open(manifest, 'w', encoding='utf-8') as f:
                     json.dump(listed, f, indent=1)
 

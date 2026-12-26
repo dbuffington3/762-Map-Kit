@@ -22,6 +22,27 @@ The assets are original shapes. Their textures are the game's own, referenced by
 the only files built on the game's own are in the ready-made example,
 `examples/river-village`. [STYLE.md](STYLE.md) records what the shipped maps measure like.
 
+## Terrain keys for tactical maps
+
+`layouts/mk_ravine.json` uses all of these; [plans/ravine_road_v2.png](plans/ravine_road_v2.png) is its design.
+
+| Key | Meaning |
+|---|---|
+| `relief` | `[[width, height], ...]`: layers of rolling ground |
+| `sheer` | `true`: no walking points on cliff faces, and the ground is drawn every 1 m so walkers stand on it |
+| `roads[].flat` | level the ground across the road |
+| `roads[].surface` | texture name: lay a paved strip along the road (the game's `ground_asphalt_06`) |
+| `channels[]` | `points`, `width`, `bank`, `depth`: a ravine; a `bank` of about 2.4 m for 6 m depth cannot be climbed |
+| `channels[].bridges` | `{from, to, width, edge}`: leave the ground whole there (a causeway) |
+| `channels[].ramps` | `{points: [rim, ..., floor], width}`: a way down |
+| `plateaus[]` | `{area, high, edge, ramps}`: a raised block with sides too steep to climb |
+| `forest` | `true`: stand tree and leaf cards on the boundary hills (off by default: they look rough from above) |
+| `hill_textures` | three texture names for the boundary hills: grass, rock, undergrowth |
+| `exits` | `[[x, z]]`: exit places of a world-map or battle sector, when they differ from `entries` |
+
+Walking is one layer: a character cannot go both over and under a bridge, so bridges are solid causeways.
+Slopes over about 39 degrees cannot be walked.
+
 ## Tested with the demo map (`layouts/village.json`, 2026-12-25)
 
 - Level viewer: ground blending, buildings, plants, hills, sun shadows.

@@ -187,13 +187,28 @@ Cause: no `LEVELCAMPHYS` mesh. The camera is clamped to `PhysControllerData::Lev
 all 1,024 visibility cells tested outside the view. This replaces the earlier guesses about
 lighting, light maps and culling of large meshes.
 
-Fix, in `PhysicsGeom\index.s3p` only: `LEVELCAMPHYS NOCP m<n>.mesh "EO<n>CamBox" coord=0.0 0.0 0.0`,
+Fix, in `PhysicsGeom\index.s3p` only: `CAMPHYS LEVELCAMPHYS NOCP m<n>.mesh "EO<n>CamBox" coord=0.0 0.0 0.0`,
 a closed box with inward faces around the whole level (`camera_box` in `make_test_level.py`).
 `PointInLevelBoundaries` casts six rays and needs each one to hit it. 43 of 49 shipped levels
 scanned use the flag.
 
 Tested in game: move, rotate, tilt, raise, walk order. Black past the floor's edge is just the
 void beyond the map. No "building" mesh is needed for the floor to draw.
+
+## Camera jumps do nothing: fixed (2026-12-26)
+
+Symptom: double-clicking a portrait, or clicking the "heard a noise" icon, leaves the camera where it is.
+
+`ZMonster::CAM_LookAtMe` tries camera spots; `TryLookPosition` accepts one only if `PointInLevelBoundaries`
+hits level-camera geometry with all six rays. Traced in the running game: one of the four level rays always
+missed. `PhysControllerData::RayTestCollisionWithCheck` clips every ray to a square of 99% of the collision
+grid's half-size (seen: half-size 312.0, clip 308.88, cell 9.75 = 312 / 32), and the half-size follows the
+farthest vertex from the world's zero. With the box wall as that vertex, the wall lies outside the clip.
+(That the half-size is the farthest vertex is inferred from two builds, not read from the code.)
+
+Fix: a tiny `NOCP` triangle in `PhysicsGeom` about 4% beyond the box's farthest wall. The box also carries
+`CAMPHYS`, as shipped levels tag their camera geometry; on its own the tag did not cure it, and whether it is
+needed has not been tested separately. Confirmed in the game on `mk_ravine`: both jumps work.
 
 Tools: `rtti.py` (vftable addresses in the installed exe), `peek.py <pid>` / `cam.py <pid>` (read the
 live visibility grid and camera). The Ghidra project `hla_named` does NOT have the same code

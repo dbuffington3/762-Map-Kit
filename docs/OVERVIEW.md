@@ -77,8 +77,9 @@ Text is cp1251. The world is left-handed with Y up. Full grammar: `FORMATS.md`.
 
 ### Rules that matter
 
-- **Camera box.** `PhysicsGeom` needs one `LEVELCAMPHYS NOCP` closed box, faces turned inward, around the
-  level. Without it the screen goes black the first time the camera moves.
+- **Camera box.** `PhysicsGeom` needs one `CAMPHYS LEVELCAMPHYS NOCP` closed box, faces turned inward, around the
+  level. Without it the screen goes black the first time the camera moves. It also needs a speck of geometry just
+  beyond its farthest wall, or the camera cannot jump to a character or a noise ([FORMATS.md](FORMATS.md)).
 - **Ground height.** Keep the ground near the height shipped maps use (about y = -8.2).
 - **Walking.** Characters only walk on the `marks.cp` graph: points on open ground, linked where nothing is
   in the way. Narrow doors need their own points. Do not link across a ledge.
@@ -236,6 +237,7 @@ silently drops the sector.
 | "failed to load minimap" | no `MINIMAP.TGA` in the level pack |
 | "Sector package ... not found" | level files missing from `Data\Media.pack` |
 | Black screen after moving the camera | no `LEVELCAMPHYS` box |
+| Camera will not jump to a character or a noise | nothing beyond the camera box ([FORMATS.md](FORMATS.md)) |
 | Nobody can walk | no `marks.cp` points at the ground's height |
 | Map loads, no squad, no HUD | no script object for the sector (step 5) |
 | White edges on leaves | transparency flag not set; `pack_level.py` fixes it |
