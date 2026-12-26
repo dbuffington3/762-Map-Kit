@@ -319,12 +319,11 @@ Do **not** use `python qk.py install` without checking `fixes\`: it builds every
 To undo: rebuild and install with only the owner's own fixes, or `python qk.py uninstall` to remove all of
 questkit's quest files. Confirm by comparing with `..\backup-quests`.
 
-### 9.2 Releasable method (not built)
+### 9.2 Releasable method
 
-Add a new script object of class `StdSector` for the town and call its `RegisterMe` from the module's
-start-up code (`initial_append`). Start-up code runs only on a **new game**, and the owner has said a new
-game is acceptable. First prove the compiler can add an object at all: saves store the object list, and the
-highest existing index in HardLife was 858. See section 11.
+`kit/quest.py` adds the town's own script object (and characters, quests and enemies) and registers it
+in the script's start-up code, so it needs a **new game** and borrows nothing. Follow
+[docs/PIPELINE.md](docs/PIPELINE.md). Prefer it to 9.1.
 
 ### 9.3 What does not work: editing a save
 

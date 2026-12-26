@@ -15,3 +15,5 @@ artwork, which belongs to its owners. Licence: GPL v3 (see LICENSE and NOTICES.m
 ## Build a map from a layout file
 
 `kit/` turns a short JSON description into a lit, walkable level with its own assets: see [docs/KIT.md](docs/KIT.md).
+
+To give the map its town, a character, a quest and enemies, see [docs/PIPELINE.md](docs/PIPELINE.md).

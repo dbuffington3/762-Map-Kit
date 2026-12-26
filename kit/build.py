@@ -329,6 +329,8 @@ def build(layout_path, work):
     # where a squad arrives and leaves, for a world-map sector: [{'at': [x, z, y]}] in the game's world
     entries = layout.get('entries', [[0, -half + 4], [half - 4, 0], [0, half - 4], [-half + 4, 0]])
     put(work, 'places.json', json.dumps([list(move((x, ground.height(x, z), z))) for x, z in entries]).encode())
+    named = {k: list(move((x, ground.height(x, z), z))) for k, (x, z) in layout.get('game', {}).get('places', {}).items()}
+    put(work, 'named.json', json.dumps(named).encode())
     edge = half + 8
     put(src, 'Minimap.tga', images.tga_write(minimap(ground, placed, edge, 512 / (2 * edge))))
     put(src, 'Minimap.ini', 'Move %g %g\r\nSize %d %d \r\n' % (CX, CZ, 2 * edge, 2 * edge))

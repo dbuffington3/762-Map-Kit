@@ -4,6 +4,31 @@
   "size": 96,
   "title": "River Village",
   "description": "A jungle village on a crossroads, ringed by forested hills.",
+  "game": {
+    "id": "MkRiverVillage",
+    "world": [450, 315],
+    "places": {"elder": [3, 9], "ambush": [-2, 38]},
+    "npcs": [
+      {"id": "MkElder", "name": "Old Tomas", "place": "elder",
+       "greeting": "Buenas, stranger. Not many walk this road any more."}
+    ],
+    "quests": [
+      {"id": "MkClearVillage", "title": "Trouble in River Village", "giver": "MkElder",
+       "ask": "You look worried. Is something wrong here?",
+       "ask_again": "Remind me what you need done.",
+       "offer": "Armed men came down from the hills. They take food and they will come back. Drive them off and the village will pay you what it can.",
+       "accept": "I will deal with them.", "decline": "Not my problem.",
+       "go": "Be careful. They are at the north end of the road.",
+       "remind": "The bandits are still at the north end of the road.",
+       "enemies": 3, "enemy_place": "ambush",
+       "report": "The men from the hills will not trouble you again.",
+       "thanks": "Then we owe you. This is what we have.",
+       "reward": 1500,
+       "journal_taken": "Old Tomas of River Village asked me to drive off the armed men at the north end of the road.",
+       "journal_cleared": "The bandits are dead. I should tell Old Tomas.",
+       "journal_done": "River Village paid me for dealing with the bandits."}
+    ]
+  },
   "start": [0, -38],
   "entries": [[0, -44], [44, -2], [-3, 44], [-44, -4]],
   "hills": [[-30, 30, 20, 2.6], [34, -28, 18, 2.0], [30, 36, 16, 1.4]],

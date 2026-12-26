@@ -1,0 +1,309 @@
+"""Give a kit map its game side: the town's script object, characters, quests and enemies.
+
+python quest.py <layout.json> --game <game dir> --questkit <762-Quest-Editor folder> [--install | --remove]
+
+Reads the "game" section of the layout, adds it to the installed HardLife quest script and compiles it.
+Without --install nothing in the game changes.  The script's start-up code registers the town, so it
+appears only in a NEW GAME started afterwards.
+"""
+import argparse
+import json
+import os
+import re
+import sys
+import zipfile
+
+from make_map import Installed
+
+NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_]*$')
+STD_SECTOR, STD_SUBJECT, STD_QUEST = 'Object[555]', 'Object[1]', 'Object[813]'
+RANDOM_SECTOR = 'Object[584]'       # the class of the maps used when a patrol catches the squad
+ENEMY = 'Object[511]'               # StdBanditsRegular: the game's ordinary bandit
+PLAYER = 'Object[601]'
+LOG = 'Object^[0:DebugModule].WriteToLog("mapkit : %s");'
+
+
+def q(text):
+    """A script string literal."""
+    text = str(text)
+    if any(c in text for c in '"\\\r\n'):
+        raise SystemExit('quotes, backslashes and line breaks are not allowed in script text: %r' % text)
+    text.encode('cp1251')
+    return '"%s"' % text
+
+
+def ident(text):
+    if not NAME.match(str(text)):
+        raise SystemExit('ids must be letters, digits and _: %r' % text)
+    return text
+
+
+def call(phrase):
+    """A script line that runs the step Module.phrase() returned."""
+    return 'call %s();' % (phrase.split(':')[0] + ']')
+
+
+class Module:
+    """Hands out the next free numbers of the module and collects the new script text."""
+
+    def __init__(self, text, base_text):
+        self.text = text
+        counts = re.search(r'^counts: (.*);', text, re.M)
+        self.count = {k: int(v) for k, v in re.findall(r'(\w+)=(\d+)', counts[1])}
+        both = text + base_text
+        self.next = {
+            'phrase': 1 + max(int(n) for n in re.findall(r'^\s*phrase (\d+)\b', text, re.M)),
+            'conv': 1 + max(int(n) for n in re.findall(r'^\s*conv (\d+)\b', both, re.M)),
+            'room': 1 + max(int(n) for n in re.findall(r'^room "[^"]*" id=(\d+)', both, re.M)),
+        }
+        self.event = max([int(n) for n in re.findall(r'on_event\^?\(-(\d+),', text)] + [0]) + 100
+        self.rooms, self.top, self.initial = [], [], []
+
+    def take(self, kind):
+        if kind in self.next:
+            self.next[kind] += 1
+            return self.next[kind] - 1
+        self.count[kind] += 1
+        return self.count[kind] - 1
+
+    def event_id(self):
+        self.event += 4
+        return self.event
+
+    def phrase(self, name, lines, flag=None):
+        """A new step.  flag: the slot that receives the method's one argument."""
+        number = self.take('phrase')
+        body = ['    ' + LOG % name] + ['    ' + line for line in lines]
+        if flag is not None:
+            body += ['', '    internal {', '        Flag^[%d];' % flag, '    }']
+        self.top.append('phrase %d "%s" [locals: ints=0, strs=0, objs=0] {\n%s\n}\n' % (number, name, '\n'.join(body)))
+        return 'Phrase^[%d:%s]' % (number, name)
+
+    def result(self):
+        text = self.text
+        counts = ', '.join('%s=%d' % kv for kv in self.count.items())
+        text = re.sub(r'^counts: .*;', 'counts: %s;' % counts, text, count=1, flags=re.M)
+        rooms = ''.join('room "%s" id=%d {\n}\n' % r for r in self.rooms)
+        at = re.search(r'^room "', text, re.M).start()
+        text = text[:at] + rooms + text[at:]
+        start = re.search(r'^initial \[', text, re.M).start()
+        text = text[:start] + '\n'.join(self.top) + '\n' + text[start:]
+        start = re.search(r'^initial \[', text, re.M).start()
+        error = re.search(r'^error \[', text, re.M).start()
+        close = text.rindex('}', start, error)
+        return text[:close] + ''.join('    %s\n' % line for line in self.initial) + text[close:]
+
+
+def declare(module, obj, base, attrs, methods, after):
+    """The start-up lines that create one object: its own fields, its base class, then `after`."""
+    for kind, name, value in [(1, 'DISPLAYNAME', q(obj.split(':')[1][:-1]))] + attrs:
+        module.initial.append('%s.add_attr(%d, "%s", %s);' % (obj, kind, name, value))
+    for name, phrase in methods:
+        module.initial.append('%s.add_method("%s", %s);' % (obj, name, phrase))
+    module.initial += ['ObjectRef[0] = %s;' % obj, 'inherit(%s, %s);' % (obj, base)]
+    module.initial += ['%s.%s' % (obj, call) for call in after]
+    module.initial.append('%s = ObjectRef[0];' % obj)
+
+
+def add_game(module, layout):
+    game, name = layout['game'], layout['name']
+    places = set(game.get('places', {}))
+
+    town = 'Object^[%d:%s]' % (module.take('objects'), ident(game['id']))
+    module.top.append('%s;\n' % town)
+    register = ['RegisterMe(%s);' % q(name + '.ini'), 'SetOwner(2);']
+    if game.get('battle'):
+        if game.get('npcs') or game.get('quests'):
+            raise SystemExit('a battle map is chosen by the game in a fight: it cannot hold characters or quests')
+        declare(module, town, RANDOM_SECTOR, [], [], register)
+    else:
+        declare(module, town, STD_SECTOR, [(0, 'CanBuildPatrol', '0')], [], register + ['Show();'])
+
+    people = {}
+    for npc in game.get('npcs', []):
+        key = ident(npc['id'])
+        if npc['place'] not in places:
+            raise SystemExit('%s stands at "%s", which is not in game.places' % (key, npc['place']))
+        obj = 'Object^[%d:%s]' % (module.take('objects'), key)
+        room = key + 'Room'
+        people[key] = obj
+        module.rooms.append((room, module.take('room')))
+        greet = module.phrase('%s::PrintGreetings' % key, ['say(%s);' % q(npc['greeting'])])
+        leave = module.phrase('%s::PrintExitUserChoice' % key,
+                              ['answer (%s, -11) {' % q(npc.get('goodbye', 'Nothing. (end conversation)')), '', '};'])
+        module.top.append(
+            '%s;\n\nsection check: (StringFlag[0:CurrentRoom] == "%s") {\n'
+            '    conv %d [locals: ints=0, strs=0, objs=0]\n    check: (call Phrase[2]() == 0)\n'
+            '    {\n        %s.MainConv();\n    }\n}\n' % (obj, room.upper(), module.take('conv'), obj))
+        lists = [(2, field, 'ref(List^[%d:%s.%s])' % (module.take('lists'), key, field))
+                 for field in ('Quests', 'QuestRelations', 'MyFriends', 'MyEnemies')]
+        declare(module, obj, STD_SUBJECT, lists,
+                [('PrintGreetings', greet), ('PrintExitUserChoice', leave)],
+                ['RegisterMe(%s);' % q(key + '.ini'), 'SetSector(%s, %s);' % (town, q(npc['place']))])
+
+    enemies_used = False
+    for quest in game.get('quests', []):
+        key, giver = ident(quest['id']), quest['giver']
+        if giver not in people:
+            raise SystemExit('quest %s: no npc called %s' % (key, giver))
+        obj = 'Object^[%d:%s]' % (module.take('objects'), key)
+        module.top.append('%s;\n' % obj)
+
+        def journal(line):
+            return 'call Phrase[5](ObjectRef[1] = ObjectRef[0], StringFlag[6] = %s);' % q(quest[line])
+
+        def reply(line, value):
+            return ['answer (%s, %s) {' % (q(quest[line]), value), '', '};']
+
+        count, spot = int(quest.get('enemies', 0)), quest.get('enemy_place')
+        if count:
+            if enemies_used or spot not in places:
+                raise SystemExit('quest %s: one quest per map may spawn enemies, at a place in game.places' % key)
+            enemies_used = True
+        reached = module.phrase('%s::GoalReached' % key, [
+            'if ((ObjectRef[0].State == -11109)) {', '    ObjectRef[0].State = -11108;',
+            '    ' + journal('journal_cleared'), '};'])
+
+        take = ['ObjectRef[0].State = -11109;', journal('journal_taken')]
+        if count:
+            take += [
+                '%s.BecomeNeutral(%s);' % (ENEMY, PLAYER), '%s.Resurrect();' % ENEMY,
+                '%s.Count = %d;' % (ENEMY, count), '%s.LocationInSector = %s;' % (ENEMY, q(spot)),
+                '%s.MySector = %s;' % (ENEMY, town), '%s.LoadMe();' % ENEMY, '%s.BecomeHostile();' % ENEMY,
+                'on_event^(-%d, event_expr((("\\"" + ("Killed finally " + %s.ININame)) + "\\"")), '
+                'ObjectRef[0].GoalReached(), 0);' % (module.event_id(), ENEMY)]
+        else:
+            take.append('ObjectRef[0].GoalReached();')
+        taken = module.phrase('%s::TakeQuest' % key, take)
+
+        offer = module.phrase('%s::Offer' % key, ['say(%s);' % q(quest['offer'])] + reply('accept', -3)
+                              + reply('decline', -2) + ['if ((wait_choice == -3)) {', '    %s.TakeQuest();' % obj,
+                                                        '    say(%s);' % q(quest['go']), '    answer ("Alright. (end conversation)", -3) {', '',
+                                                        '    };', '    wait_choice;', '};', 'stop_chat;'])
+        remind = module.phrase('%s::Remind' % key, ['say(%s);' % q(quest['remind']),
+                                                    'answer ("Understood. (end conversation)", -3) {', '', '};',
+                                                    'wait_choice;', 'stop_chat;'])
+        pay = ['say(%s);' % q(quest['thanks']), 'answer ("Glad to help. (end conversation)", -3) {', '', '};',
+               '%s.State = -11106;' % obj, 'ObjectRef[0] = %s;' % obj, journal('journal_done'),
+               '%s.AddMoney(%d);' % (PLAYER, int(quest.get('reward', 0))),
+               '%s.ChangeReputation(%d);' % (PLAYER, int(quest.get('reputation', 2))),
+               'wait_choice;', 'stop_chat;']
+        paid = module.phrase('%s::Reward' % key, pay)
+
+        flags = [module.take('flags') for _ in range(4)]
+        who = giver
+        methods = [
+            ('TakeQuest', taken), ('GoalReached', reached),
+            ('CompletedFor_' + who, module.phrase('%s::CompletedFor_%s' % (key, who), [
+                'if ((ObjectRef[0].State == -11108)) {', '    return 1;', '} else {', '    return 0;', '};'])),
+            ('PrintCompletedUserChoices_' + who, module.phrase(
+                '%s::PrintCompletedUserChoices_%s' % (key, who),
+                reply('report', '(Flag^[%d] + 8)' % flags[0]), flags[0])),
+            ('ResolveQuestFor_' + who, module.phrase('%s::ResolveQuestFor_%s' % (key, who), [
+                'switch (Flag^[%d]) {' % flags[1], '    when (8) {', '        ' + call(paid), '    }', '};'], flags[1])),
+            ('RelatedTo_' + who, module.phrase('%s::RelatedTo_%s' % (key, who), [
+                'if ((ObjectRef[0].State in [-11110, -11109])) {', '    return 1;', '} else {', '    return 0;', '};'])),
+            ('PrintRelatedUserChoices_' + who, module.phrase('%s::PrintRelatedUserChoices_%s' % (key, who), [
+                'if ((ObjectRef[0].State == -11110)) {'] + ['    ' + l for l in reply('ask', '(Flag^[%d] + 2)' % flags[2])]
+                + ['} else {'] + ['    ' + l for l in reply('ask_again', '(Flag^[%d] + 3)' % flags[2])]
+                + ['};'], flags[2])),
+            ('RelatedConversationFor_' + who, module.phrase('%s::RelatedConversationFor_%s' % (key, who), [
+                'switch (Flag^[%d]) {' % flags[3], '    when (2) {', '        ' + call(offer),
+                '    }', '    when (3) {', '        ' + call(remind), '    }', '};'],
+                flags[3])),
+        ]
+        declare(module, obj, STD_QUEST, [], methods, ['RegisterMe(%s);' % q(quest['title']), 'State = -11110;'])
+        module.initial.append('%s.AddQuest(%s, Object[0]);' % (people[giver], obj))
+
+
+def actor_ini(game_dir, npc):
+    """The character's settings file, made from one of the game's own in the player's copy."""
+    template = 'ACTORSINI/%s.INI' % npc.get('template', 'HoseMendosa').upper()
+    with zipfile.ZipFile(os.path.join(game_dir, 'Data', 'HardLife.zip')) as z:
+        names = {n.upper(): n for n in z.namelist()}
+        text = z.read(names[template]).decode('cp1251')
+    for field, value in (('Name', q(npc['name'])), ('Room', q(npc['id'] + 'Room'))):
+        text, done = re.subn(r'(?m)^(%s\s+)"[^"]*"' % field, lambda m: m[1] + value, text, count=1)
+        if not done:
+            raise SystemExit('%s has no %s line' % (template, field))
+    return text.encode('cp1251')
+
+
+def battle_list(game_dir, pack):
+    """RandPatterns.ini with this map added to every colour's list, from the player's own copy."""
+    with zipfile.ZipFile(os.path.join(game_dir, 'Data', 'HardLife.zip')) as z:
+        names = {n.upper(): n for n in z.namelist()}
+        text = z.read(names['WORLDINI/RANDPATTERNS.INI']).decode('cp1251')
+    text, done = re.subn(r'(Sectors Count\s+)(\d+)([^\r\n]*?)[ \t]*(?=\r?\n|$)',
+                         lambda m: '%s%d%s "%s" ' % (m[1], int(m[2]) + 1, m[3], pack), text)
+    if not done:
+        raise SystemExit('RandPatterns.ini is not in the expected form')
+    return text.encode('cp1251')
+
+
+def main():
+    here = os.path.dirname(os.path.abspath(__file__))
+    ap = argparse.ArgumentParser()
+    ap.add_argument('layout')
+    ap.add_argument('--game', required=True)
+    ap.add_argument('--questkit', default=os.path.join(here, '..', '..', 'questkit'))
+    ap.add_argument('--fix', action='append', help='your own quest fixes to keep (default: all in questkit/fixes)')
+    ap.add_argument('--no-fixes', action='store_true', help='build without any fixes of your own')
+    ap.add_argument('--install', action='store_true')
+    ap.add_argument('--remove', action='store_true', help='take the quest script and characters out again')
+    args = ap.parse_args()
+    with open(args.layout, encoding='utf-8') as f:
+        layout = json.load(f)
+    questkit = os.path.abspath(args.questkit)
+    if not os.path.isfile(os.path.join(questkit, 'qkfix.py')):
+        raise SystemExit('questkit not found at %s: clone 762-Quest-Editor and pass --questkit' % questkit)
+    os.environ.setdefault('QK_GAME', args.game)
+    sys.path.insert(0, questkit)
+    import qkcore, qkfix, qkinstall
+    installed = Installed(args.game, layout['name'] + '_game')
+
+    if args.remove:
+        qkinstall.uninstall('HardLife')
+        installed.remove()
+        print('removed: the quest script and characters. Any fixes of your own went too - install them again.')
+        return
+
+    if args.install and args.fix is None and not args.no_fixes and qkinstall.manifest(qkinstall.module_dir('HardLife')):
+        raise SystemExit('quest fixes are already installed and this replaces them. Name the ones to keep with '
+                         '--fix (repeatable), or pass --no-fixes.')
+    fixes = [] if args.no_fixes else args.fix if args.fix is not None else qkfix.fix_files()
+    work = os.path.join(qkfix.OUT, 'mapkit')
+    lang = qkcore.connect().execute("SELECT value FROM meta WHERE key='lang'").fetchone()[0]
+    mod, text, adjust, exact = qkfix.baseline('HardLife', lang, work)
+    if not exact:
+        raise SystemExit('the installed quest script does not recompile unchanged; nothing built')
+    if fixes:
+        report = qkfix.build_fixes('HardLife', files=fixes)
+        if not report.get('built'):
+            raise SystemExit('your fixes did not build: %s' % report)
+        text = qkfix.read(os.path.join(qkfix.OUT, 'HardLife', 'patched', 'HardLife.e1p'))
+    base_text = qkcore.Decompiler(qkcore.load_module('e6q', lang)).decompile()
+
+    module = Module(text, base_text)
+    add_game(module, layout)
+    patched = module.result()
+    out = qkfix.compile_module('HardLife', patched, os.path.join(work, 'patched'))
+    header = qkfix.header_count_offset(mod)
+    with open(out + '.gen', 'r+b') as f:
+        f.seek(header)
+        count = int.from_bytes(f.read(2), 'little')
+        f.seek(header)
+        f.write((count + adjust).to_bytes(2, 'little'))
+    print('built', out + '.gen', '| fixes kept:', ', '.join(os.path.basename(x) for x in fixes) or 'none')
+
+    if args.install:
+        files = {'Data/ActorsINI/%s.ini' % n['id']: actor_ini(args.game, n) for n in layout['game'].get('npcs', [])}
+        if layout['game'].get('battle'):
+            files['Data/WorldINI/RandPatterns.ini'] = battle_list(args.game, layout['name'])
+        installed.add(files)
+        qkinstall.install('HardLife', os.path.dirname(out))
+        print('installed. Start a NEW GAME to get the town.')
+
+
+if __name__ == '__main__':
+    main()

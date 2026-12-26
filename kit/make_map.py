@@ -91,11 +91,12 @@ class Installed:
             os.remove(self.path)
 
 
-def sector_files(layout, places, pos):
+def sector_files(layout, places, pos, named=None):
     """The world-map sector: its description and its entry, exit and vehicle places."""
     title = layout.get('title', layout['name'])
-    ini = 'Sector\r\nName "%s"\r\nPack "%s"\r\nDesc "%s"\r\nPos %g %g\r\nVisible 1\r\n' % (
-        title, layout['name'], layout.get('description', title), *pos)
+    # pos None: a battle map, hidden, that the game picks when a patrol catches the squad
+    ini = 'Sector\r\nName "%s"\r\nPack "%s"\r\nDesc "%s"\r\nPos %s\r\nVisible %d\r\n' % (
+        title, layout['name'], layout.get('description', title), '%g %g' % tuple(pos) if pos else 'Random', bool(pos))
     cx, cz = sum(p[0] for p in places) / len(places), sum(p[2] for p in places) / len(places)
     out = ['Place  "entry"%g %g %g \r\nRadius  2 \r\nLookAt  %g %g %g \r\n' % (x, y, z, cx, y, cz) for x, y, z in places]
     out += ['ExitPlace  %g %g %g \r\nRadius  3 \r\n' % tuple(p) for p in places]
@@ -103,6 +104,8 @@ def sector_files(layout, places, pos):
         ax, az = (7, 0) if abs(z - cz) > abs(x - cx) else (0, 7)
         out.append('CarPlace  %g %g %g \r\nRadius  3 \r\nLookAt  %g %g %g \r\n' % (
             x + ax, y, z + az, x + 2 * ax, y, z + 2 * az))
+    for spot, (x, y, z) in (named or {}).items():              # where characters and enemies stand
+        out.append('Place  "%s"%g %g %g \r\nRadius  2 \r\nLookAt  %g %g %g \r\n' % (spot, x, y, z, cx, y, cz))
     # the trailing "END  " matters: without it the game loops forever loading the world map
     return ini.encode('cp1251'), (''.join(out) + 'END  ').encode('cp1251')
 
@@ -158,9 +161,12 @@ def main():
             files['Media.pack/' + name + suffix] = data                  # what -levelview loads
         for path in glob.glob(os.path.join(glob.escape(work), 'media', name, '*')):
             files['Data/Media/%s/%s' % (name, os.path.basename(path))] = read(path)
-        if args.install and args.sector:
-            with open(os.path.join(work, 'places.json'), encoding='utf-8') as f:
-                ini, places = sector_files(layout, json.load(f), args.sector)
+        game = layout.get('game', {})
+        pos = None if game.get('battle') else (args.sector or game.get('world'))
+        if args.install and (pos or game.get('battle')):
+            with open(os.path.join(work, 'places.json'), encoding='utf-8') as f, \
+                    open(os.path.join(work, 'named.json'), encoding='utf-8') as g:
+                ini, places = sector_files(layout, json.load(f), pos, json.load(g))
             files['Data/WorldINI/Sectors/%s.ini' % name] = ini
             files['Data/WorldINI/Sectors/%s.ini.places' % name] = places
         installed.add(files)
