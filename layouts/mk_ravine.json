@@ -1,4 +1,5 @@
 {
+  "sparse": true,
  "name": "mk_ravine",
  "seed": 12,
  "size": 200,

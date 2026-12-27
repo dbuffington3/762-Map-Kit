@@ -96,7 +96,8 @@ it was walked in the game.
 
 - Windows, and your own copy of 7.62 Hard Life. Developed against version RU_1.11, build 285.
 - Python 3 (64-bit) with numpy: `python -m pip install numpy`
-- PowerShell 7 (`pwsh`)
+- **PowerShell 7** (`pwsh`). The Windows PowerShell 5 that comes with Windows is not enough:
+  `winget install Microsoft.PowerShell`, then open a new terminal and run the commands there
 - Blender, for the light baking. It is looked for under `C:\Program Files\Blender Foundation`; otherwise set
   `$env:BLENDER` to `blender.exe`.
 - For towns, characters, quests and battle maps:
@@ -115,14 +116,31 @@ python qk.py setup
 python qk.py build
 ```
 
-Then set these in each PowerShell session, and run every command below **from the `762-Map-Kit` folder**.
-Change the paths to yours. `$work` is a scratch folder, **without spaces** in its path; its `src`, `out`, `pack`
-and `media` subfolders are deleted on every build.
+Then tell the kit where things are, **once**. Run this from the `762-Map-Kit` folder, with your own paths.
+The work folder is a scratch folder, **without spaces** in its path; its `src`, `out`, `pack` and `media`
+subfolders are deleted on every build.
+
+```powershell
+python kit\settings.py --game "C:\Program Files (x86)\Steam\steamapps\common\7.62 Hard Life" --work C:\mapkit-work --questkit ..\762-Quest-Editor
+```
+
+That writes `mapkit.ini` (yours, ignored by git), and every command in the kit reads it from then on. You can
+also copy `mapkit.example.ini` to `mapkit.ini` and edit it. `python kit\settings.py` on its own shows what is
+in force.
+
+If you prefer environment variables, the names are `MAPKIT_GAME`, `MAPKIT_WORK`, `MAPKIT_QUESTKIT` and
+`MAPKIT_E5`. This sets one for good (open a new terminal afterwards):
+
+```powershell
+[Environment]::SetEnvironmentVariable('MAPKIT_GAME', 'C:\Program Files (x86)\Steam\steamapps\common\7.62 Hard Life', 'User')
+```
+
+A command-line option (`--game`, `--work`, `--questkit`) beats the variable, and the variable beats `mapkit.ini`.
+
+The backup commands below are plain PowerShell and use `$game`; set it in the session where you run them:
 
 ```powershell
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\7.62 Hard Life'
-$work = 'C:\mapkit-work'
-$questkit = (Resolve-Path ..\762-Quest-Editor).Path
 ```
 
 ## Safety (read before installing anything)
@@ -155,7 +173,7 @@ loaded fresh.
 To try one level without touching the world map (opens the game's level viewer; no squad in it):
 
 ```powershell
-python kit\make_map.py layouts\village.json --game $game --work $work --view
+python kit\make_map.py layouts\village.json --view
 ```
 
 Take the viewer copies out again with `--remove` (see [Remove maps](#remove-maps)).
@@ -163,8 +181,8 @@ Take the viewer copies out again with `--remove` (see [Remove maps](#remove-maps
 ### River Village (town, character, quest)
 
 ```powershell
-python kit\make_map.py layouts\village.json --game $game --work $work --install
-python kit\quest.py layouts\village.json --game $game --questkit $questkit --no-fixes --install
+python kit\make_map.py layouts\village.json --install
+python kit\quest.py layouts\village.json --no-fixes --install
 ```
 
 Then **start a new game**.
@@ -178,11 +196,11 @@ $maps = 'layouts\village.json', 'layouts\mk_riverbed.json', 'layouts\mk_ravine.j
         'layouts\mk_mission.json', 'layouts\mk_terraces.json', 'layouts\mk_logging.json',
         'layouts\mk_quarry.json'
 foreach ($m in $maps) {
-    python kit\make_map.py $m --game $game --work $work --install
+    python kit\make_map.py $m --install
     if ($LASTEXITCODE) { break }
 }
 if (-not $LASTEXITCODE) {
-    python kit\quest.py @maps --game $game --questkit $questkit --no-fixes --install
+    python kit\quest.py @maps --no-fixes --install
 }
 ```
 
@@ -217,7 +235,7 @@ An ambush picks one of the ticked maps at random, so tick only the one you want.
    the kit's others and the game's own alike:
 
    ```powershell
-   python kit\editor.py --game $game
+   python kit\editor.py
    ```
 
 3. **Start a new game** and finish the first fight.
@@ -239,7 +257,7 @@ Move where fighters stand, where an ambushed squad starts, entry and exit points
 random battle maps on or off. Works on the game's sectors too.
 
 ```powershell
-python kit\editor.py --game $game
+python kit\editor.py
 ```
 
 It serves `http://127.0.0.1:8765/` to your computer only and opens it. Stop it with Ctrl+C. Options:
@@ -255,14 +273,14 @@ from; the walking grid came out within 1% of the original. No level built from a
 beside it (the whole level is built, but nothing is installed):
 
 ```powershell
-python kit\make_map.py layouts\mk_terraces.json --game $game --work $work --save-mesh
+python kit\make_map.py layouts\mk_terraces.json --save-mesh
 ```
 
 In Blender: *File > Import > glTF 2.0*, edit, then *File > Export > glTF 2.0* with format **glTF Binary**, no
 compression, over the same file. Then build and install from it:
 
 ```powershell
-python kit\make_map.py layouts\mk_terraces.json --game $game --work $work --mesh meshes\mk_terraces.glb --install
+python kit\make_map.py layouts\mk_terraces.json --mesh meshes\mk_terraces.glb --install
 ```
 
 What the code expects:
@@ -286,13 +304,13 @@ With the game closed. This deletes the level and sector files the kit installed 
 since are left and listed.
 
 ```powershell
-foreach ($m in $maps) { python kit\make_map.py $m --game $game --work $work --remove }
+foreach ($m in $maps) { python kit\make_map.py $m --remove }
 ```
 
 Then remove the quest script, the characters and the battle-map entries:
 
 ```powershell
-python kit\quest.py @maps --game $game --questkit $questkit --remove
+python kit\quest.py @maps --remove
 ```
 
 **The second command removes all of the quest editor's quest files, your own fixes included**; install those
@@ -310,7 +328,7 @@ positions); the other person builds it with the commands above. It contains no g
 To package a town so that others need no tools, after both installs:
 
 ```powershell
-python kit\export.py layouts\village.json --game $game --out examples\river-village --questkit $questkit
+python kit\export.py layouts\village.json --out examples\river-village
 ```
 
 It writes `game\` (files laid out from the game's folder), one zip of it and `quest-additions.e1p.txt`. Write the

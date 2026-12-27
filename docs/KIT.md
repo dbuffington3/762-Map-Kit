@@ -9,9 +9,15 @@ minutes per build.
 | File | What it does |
 |---|---|
 | `layouts/*.json` | the map: size, hills, roads, buildings, scattered plants and props, lamps, entry points |
-| `kit/assets.py` | 31 assets made from code (buildings, walls, rocks, plants, vehicles, props) |
+| `kit/assets.py` | 61 assets made from code (buildings, walls, rocks, plants, vehicles, props) |
 | `kit/terrain.py` | ground, the hills around the map and the forest on them |
 | `kit/walk.py` | walking points and fast-turn points at corners |
+| `kit/walk_decks.py` | walking points and turn points on catwalks and stairs |
+| `kit/thin.py` | `sparse` maps: fewer walking points and longer links |
+| `kit/minimap.py` | the in-game map picture, the level seen from above in its textures' colours |
+| `kit/textures.py` | textures the kit draws itself (concrete, corrugated sheet) |
+| `kit/fog.py` | pushes the game's fog back, for every map; `--remove` undoes it |
+| `kit/e5port.py`, `kit/e5open.py`, `kit/e5spots.py` | convert an E5 map, open its solid buildings, place its squads |
 | `kit/lightmap.py`, `kit/bake.py` | light-map coordinates, then sun, moon and lamp light ([LIGHTING.md](LIGHTING.md)) |
 | `kit/preview.py` | a contact sheet of every asset |
 | `kit/build.py`, `kit/geom.py`, `kit/xmesh.py` | turn the layout into the compiler's source files |
@@ -21,6 +27,12 @@ minutes per build.
 The assets are original shapes. Their textures are the game's own, referenced by name from the player's copy;
 the only files built on the game's own are in the ready-made example,
 `examples/river-village`. [STYLE.md](STYLE.md) records what the shipped maps measure like.
+
+## Folders, set once
+
+`python kit/settings.py --game <folder> --work <folder> --questkit <folder> [--e5 <folder>]` writes `mapkit.ini`
+in the kit folder.  The tools read the command-line option first, then `MAPKIT_GAME` / `MAPKIT_WORK` /
+`MAPKIT_QUESTKIT` / `MAPKIT_E5`, then that file, so the options in the commands below can be left out.
 
 ## The game's own vehicles
 
@@ -49,20 +61,35 @@ A layout names the E5 pack:
 ```
 
 Then `python kit/make_map.py layouts/e5_smugoutpost.json --game <game> --install`, and `kit/quest.py` with every
-installed layout, as for any battle map. E5 is looked for in the Steam folder next to the game's; set
+installed layout, as for any battle map. To also walk into a battle map, add `"visit": [x, y]` to its `game`
+section: `quest.py` then puts a second, visible square there over the same level (world map 0 to 500, y down;
+River Village is at 450 315). It copies the map's installed positions, so run it again after rebuilding the map.
+`"visit_foes": [{"place": "<patrol route or place name>", "count": 9}]` puts hostile squads on that square.
+E5 is looked for in the Steam folder next to the game's; set
 `MAPKIT_E5` to its folder if it is elsewhere. The packs are the files in E5's `Media.pack` folder.
 
-What carries over: meshes and their places, textures (those 7.62 does not have are copied into the game's
-`Data\Media`), walking points and links, lamps, and building numbers. Battle positions and exits are chosen by
-the converter. What does not: door portals, switches, animations, people and quests.
+What carries over: meshes and their places, each face's own texture, textures (those 7.62 does not have are copied
+into the game's `Data\Media`), walking points and links, lamps, and building numbers.  Battle positions and exits
+are chosen by the converter.  What does not: door portals, switches, animations, people and quests.
 
-State of the one map converted so far (`A6_SmugOutPost`): it compiles, lights, installs and opens in the level
-viewer (`scripts/view_level.ps1`). Known faults and untested points:
+- **Rooms you can see into.**  Parts E5 tags `INNER` are drawn only with the camera or a merc inside.  All but the
+  smallest part of each building are untagged, so windows and rooms show from outside.
+- **Lamps** are warmed.  E5's wide, dim, tinted outdoor lamps (its own moonlight) are left out.
+- **Spawn places** need open sky and room around them, and are set just above the ground (`e5spots.py`).
+- **Doors** are pictures, not working doors: characters walk through them.
 
-- Some large ground triangles show dark stripes. Cause not found: they stay with E5's road overlays removed
-  and with sun shadows turned off. A mismatch in light-map coordinates is the unproven suspect.
-- Not yet played: walking, cover, fighting, building interiors and the camera are unchecked.
-- No other E5 map has been tried.
+### Making solid buildings enterable (`"open": true`)
+
+Many E5 houses are closed boxes with door and window frames laid on.  `"open": true` in the layout cuts real
+openings where the frames are, adds an inner wall, floors, stairs, some partitions, fast-turn points and walking
+points.  A door opens only where E5's walking grid can be reached from it.  Only plain boxes are recognised.
+Enemy placement is not changed.  On Horta it opens four buildings and adds under 1% to the triangles.  Known
+gaps there: one building has one floor, one has one door, one has no windows, and some corners have no turn point.
+
+State: 42 maps converted.  Played in part: the urban ones are usable but plain, the others poor.  Faults seen in the
+game and since changed in the converter (rebuild a map to get them): wrong textures, interiors invisible from
+outside, odd night lamps, squads set down inside geometry or under the map.  None of those changes, nor the opened
+buildings, has been checked in the game yet.  Dark stripes on some ground triangles are still unexplained.
 
 ## Dead Drop (`layouts/mk_deaddrop.json`)
 
@@ -82,6 +109,9 @@ bright green until it is rebuilt.
 
 ## Terrain keys for tactical maps
 
+`rough` (default 1) scales the small unevenness of open ground.  Set 0 for paved places: every uneven triangle is a
+surface of its own in the light map, and a large map can hold only so many before the build stops.
+
 `layouts/mk_ravine.json` uses all of these; [plans/ravine_road_v2.png](plans/ravine_road_v2.png) is its design.
 
 | Key | Meaning |
@@ -98,8 +128,56 @@ bright green until it is rebuilt.
 | `hill_textures` | three texture names for the boundary hills: grass, rock, undergrowth |
 | `exits` | `[[x, z]]`: exit places of a world-map or battle sector, when they differ from `entries` |
 
-Walking is one layer: a character cannot go both over and under a bridge, so bridges are solid causeways.
-Slopes over about 39 degrees cannot be walked.
+The ground grid is one layer: a character cannot go both over and under a terrain bridge, so bridges are solid
+causeways.  Slopes over about 39 degrees cannot be walked.
+
+## Very large maps and halls
+
+A level can number only 65535 walking points, and the build stops above that.
+
+| Key | Meaning |
+|---|---|
+| `spacing` | 2: one walking point per 2 x 2 m wherever nothing solid stands in the square, 1 m elsewhere |
+| `indoors` | `true`: fighters' starting places may be under a roof |
+| `sparse` | `true`: thin the walking points and link any two with a clear straight walk (see below) |
+
+### Sparse walking points
+
+The kit's grid has a point every metre, linked to its neighbours.  The shipped levels are laid out differently:
+Sagrada has 2,660 points, each linked to about 33 others, typically 22 m away and up to 219 m.  `sparse` follows
+them: it keeps turn points, doorways, a spaced set indoors and beside cover, and just enough in the open, then
+links points that have a clear straight walk between them (up to 45 m), with the ground never more than 15 cm
+from the line.  Slopes get extra points, and short walks that became long ways round are put back.  Fighters are still placed by the
+full grid.  `layouts/mk_deadlite.json` is Dead Drop built this way: 3,163 points instead of 30,518.  Tried in the
+game: orders work and mouse hitching is gone or much reduced.  Catwalks and stairs keep their own dense points.
+
+## Night, fog and the map picture
+
+- `python kit/fog.py` writes a loose `Data\INI\ENVIRONMENT\SKY.INI` that starts the fog at 180 m instead of 80 m.
+  It changes every map in the game.
+- Lamps burn at every hour.  For a night with lit and dark places, use a few pools of lamps and one over each door,
+  as `layouts/mk_depot.json` does, rather than an even spread.
+- The map picture is drawn from the level's own triangles; upper floors and roofs of kit buildings are left off.
+
+`hall` (in `docks`) is one enormous roofed room: walls, doors, columns, trusses and a roof with strips of skylight.
+Things are scattered inside it.  Big buildings are cut into 24 m squares, and the camera box rises above the
+highest roof.  A map too large for 12 light-map pages gets up to 24.  `layouts/mk_depot.json` is such a map.
+Not yet tried in the game: the roof hiding, the camera under a 23 m roof, and how characters look indoors (lamp
+light on characters, `LMPInfo`, is not written by the kit).
+
+## Catwalks and stairs
+
+`stairs`, `catwalk` and `catwalk_stairs` record their walking surface, and the build lays walking points on it at its
+true height, with the ground underneath still walkable.  `perch` is containers with a flight up and a screen along
+one side of the top.  A catwalk takes `gap` and `left_gap`, stretches
+of rail left out where another catwalk joins.  Shipped levels need nothing more: no building number, level
+group or `StairEdges` entry (those are for ladders, which the computer's fighters use badly; use stairs).
+
+- A flight's foot must be within 0.45 m of the ground, so give it level ground.
+- The guard panels are half cover.  Steel stops bullets (two faces), a single wooden panel does not; read from the
+  program, not yet tried in the game.
+- Not yet tried in the game: walking up and along, walking underneath, the computer's use of the stairs, shooting
+  from and at a deck.
 
 ## Tested with the demo map (`layouts/village.json`, 2026-12-25)
 

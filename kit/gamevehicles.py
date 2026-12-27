@@ -16,10 +16,11 @@ _cache = {}
 
 
 def _archive():
-    game = os.environ.get('MAPKIT_GAME', DEFAULT_GAME)
+    import settings
+    game = settings.get('game', DEFAULT_GAME)
     path = os.path.join(game, 'Data', 'HardLife.zip')
     if not os.path.isfile(path):
-        raise SystemExit('game vehicles need the game: no %s (set MAPKIT_GAME to the game folder)' % path)
+        raise SystemExit('game vehicles need the game: no %s (save it with: python kit/settings.py --game <folder>)' % path)
     if path not in _cache:
         _cache[path] = zipfile.ZipFile(path)
     return _cache[path]

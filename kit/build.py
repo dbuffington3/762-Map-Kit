@@ -20,7 +20,12 @@ import gamemodels
 import images
 import meshfile
 import terrain as land
+import textures as own_textures
+import thin
+import minimap
+import settings
 import walk
+import walk_decks
 
 # where the middle of the map sits in the game's world (the squad arrives there when the sector has no
 # entry points of its own)
@@ -28,6 +33,9 @@ CX, GROUND, CZ = -82.0, -8.2, -98.0
 TEXTURES = {'flat': 'ground_dirt_j03', 'grass': 'ground_grass_j04', 'rock': 'ground_stone@rock002j'}
 BLEND = ['ground_grass_j04', 'ground_sand_n01', 'ground_sand_j03']      # jungle grass, sandy dirt, brown soil
 HILLS = ['ground_grass_j04', 'ground_stone@rock002a', 'ground_grass_j02']   # hills: grass, rock, undergrowth
+
+
+GAME = r'C:\Program Files (x86)\Steam\steamapps\common\7.62 Hard Life'
 
 
 def move(p):
@@ -77,7 +85,9 @@ def place_all(layout, ground, rng):
                 placed.append(local.place(x, ground.height(x, z), z, yaw))
             d += row.get('step', 2.0)
 
-    taken = [footprint_of(p) for p in placed]
+    taken = [footprint_of(p) for p in placed if not p.hollow]
+    taken += [(s.cx - s.reach(), s.cz - s.reach(), s.cx + s.reach(), s.cz + s.reach())
+              for p in placed if p.hollow for s in p.solids]
     doors = [d for p in placed for d in p.doors]
     roads = [(a, b, road.get('width', 3.0)) for road in layout.get('roads', [])
              for a, b in zip(road['points'], road['points'][1:])]
@@ -207,7 +217,9 @@ def records(placed, ground_meshes, forest):
                 words = 'comp %d level %d' % (number, level)
                 if kind == 'inner':
                     words += ' Building %d INNER' % number
-                add('EO%dHouse%d' % (4000 + number, k + 1), mesh, texture, words, (number, level))
+                for part, square in enumerate(_squares(mesh, 24.0)):
+                    add('EO%dHouse%d' % (4000 + number, k + 1) + ('_%d' % part if part else ''), square, texture,
+                        words, (number, level))
         else:
             _merge(merged, piece)
     _merge(merged, forest, big=True)
@@ -239,6 +251,29 @@ def _footprints(records):
             found.setdefault(r['group'][0], []).extend(r['shape'].verts)
     return [(n, min(p[0] for p in v), min(p[2] for p in v), max(p[0] for p in v), max(p[2] for p in v))
             for n, v in sorted(found.items())]
+
+
+def _squares(mesh, size):
+    """A big building's mesh as one mesh per size x size square of ground; a small one as it is."""
+    xs, zs = [v[0] for v in mesh.verts], [v[2] for v in mesh.verts]
+    if not mesh.verts or max(max(xs) - min(xs), max(zs) - min(zs)) <= 48.0:
+        yield mesh
+        return
+    squares = collections.OrderedDict()
+    for face in mesh.faces:
+        x = sum(mesh.verts[i][0] for i in face) / 3 - min(xs)
+        z = sum(mesh.verts[i][2] for i in face) / 3 - min(zs)
+        squares.setdefault((int(x / size), int(z / size)), []).append(face)
+    for faces in squares.values():
+        part, index = type(mesh)(), {}
+        for face in faces:
+            for v in face:
+                if v not in index:
+                    index[v] = len(part.verts)
+                    part.verts.append(mesh.verts[v])
+                    part.uvs.append(mesh.uvs[v])
+            part.faces.append(tuple(index[v] for v in face))
+        yield part
 
 
 def _split(mesh, limit):
@@ -368,38 +403,6 @@ def blend_map(layout, placed, half, ground=None, size=256):
     return size, size, bytes(rgba)
 
 
-def minimap(ground, placed, half, scale):
-    size = int(round(2 * half * scale))
-    rgba = bytearray(size * size * 4)
-
-    def dot(x, z, c):
-        i, j = int((x + half) * scale), int((half - z) * scale)
-        if 0 <= i < size and 0 <= j < size:
-            rgba[(j * size + i) * 4:(j * size + i) * 4 + 4] = bytes(c + (255,))
-    for j in range(size):
-        z = half - (j + 0.5) / scale
-        for i in range(size):
-            x = (i + 0.5) / scale - half
-            h = ground.height(x, z)
-            k = max(0.6, min(1.5, 1 + h * 0.05))
-            base = (92, 104, 62) if ground.outside(x, z) == 0 else (52, 72, 40)
-            dot(x, z, tuple(min(255, int(v * k)) for v in base))
-    for p in placed:
-        for s in p.solids:
-            c = (96, 70, 50) if p.building else (40, 38, 34)
-            for a in range(int(2 * s.hx * scale) + 1):
-                for b in range(int(2 * s.hz * scale) + 1):
-                    u, v = a / scale - s.hx, b / scale - s.hz
-                    cos, sin = math.cos(s.yaw), math.sin(s.yaw)
-                    dot(s.cx + cos * u + sin * v, s.cz - sin * u + cos * v, c)
-        if p.footprint and p.building:
-            x0, z0, x1, z1 = p.footprint
-            for a in range(int((x1 - x0) * scale)):
-                for b in range(int((z1 - z0) * scale)):
-                    dot(x0 + a / scale, z0 + b / scale, (150, 120, 96))
-    return size, size, bytes(rgba)
-
-
 # ------------------------------------------------------------------------------------------ the level
 def build(layout_path, work, edited=None):
     with open(layout_path, encoding='utf-8') as f:
@@ -412,7 +415,7 @@ def build(layout_path, work, edited=None):
 
     ground = land.Terrain(half, seed, [tuple(h) for h in layout.get('hills', [])], layout.get('peak', 46.0),
                           layout.get('channels', []), layout.get('plateaus', []),
-                          layout.get('relief', []), layout.get('roads', []))
+                          layout.get('relief', []), layout.get('roads', []), layout.get('rough', 1.0))
     if layout.get('sheer'):
         ground.use_drawn(1.0)
     placed = place_all(layout, ground, rng)
@@ -420,6 +423,9 @@ def build(layout_path, work, edited=None):
     textures = dict(TEXTURES, **layout.get('textures', {}))
     meshes = land.ground_meshes(ground, textures)
     surfaces = [road_surface(ground, r) for r in layout.get('roads', []) if r.get('surface')]
+    used = {t for p in placed for t, _, _ in p.meshes}
+    for texture in sorted(used & set(own_textures.MAKERS)):     # make_map copies these into the game
+        put(os.path.join(work, 'textures'), texture + '.tga', own_textures.MAKERS[texture]())
     geom_records, buildings = records(placed + surfaces, meshes,
                                       land.forest(ground, seed) if layout.get('forest') else assets.geom.Piece())
 
@@ -441,8 +447,19 @@ def build(layout_path, work, edited=None):
         world.sheer = layout.get('sheer', False)
     os.makedirs(work, exist_ok=True)
     meshfile.save(os.path.join(work, name + '.glb'), geom_records, doors)
-    points, links = walk.grid(world, half - 1.0, buildings, doors, tris)
-    start = min(range(len(points)), key=lambda k: math.dist(points[k][:2], layout.get('start', (0, 0))))
+    points, links = walk.grid(world, half - 1.0, buildings, doors, tris, layout.get('spacing', 1))
+    dense = None
+    if layout.get('sparse'):                            # few points and long links, as the game's levels have
+        dense = points, links                           # fighters are still placed by the full grid
+        points, links = thin.thin(points, links, world, half - 1.0, doors)
+    graph, floor = None, len(points)                    # floor: how many of the points are on the ground
+    decks = [d for p in placed for d in p.decks]
+    if decks:                                           # catwalks and stairs: points above the ground as well
+        graph = walk_decks.add_decks(points, links, decks, world, tris)
+        points = [(p[0], p[2], graph.normals[k], graph.number[k], graph.flags[k]) for k, p in enumerate(graph.pos)]
+        links, floor = [list(n) for n in graph.links], graph.ground_count
+        print('decks: %d, %d points on them, %d turn points up there' % (len(decks), len(points) - floor, graph.turns))
+    start = min(range(floor), key=lambda k: math.dist(points[k][:2], layout.get('start', (0, 0))))
     seen = walk.reachable(links, start)
     lost = [b[0] for b in buildings if not any(points[k][3] == b[0] for k in seen)]
     print('buildings: %d, doors: %d, cannot be entered: %s' % (len(buildings), len(doors), lost or 'none'))
@@ -450,6 +467,7 @@ def build(layout_path, work, edited=None):
 
     top = max(ground.height(x, z) for x in range(-int(half + land.SKIRT), int(half + land.SKIRT), 6)
               for z in range(-int(half + land.SKIRT), int(half + land.SKIRT), 6))
+    top = max([top] + [v[1] for r in geom_records if not r['far'] for v in r['shape'].verts[::7]])
     low = min(-4.0, min(ground.height(x, z) for x in range(-int(half), int(half) + 1, 4)
                         for z in range(-int(half), int(half) + 1, 4)))
     phys = [r for r in geom_records if not r['leaf']]
@@ -474,7 +492,11 @@ def build(layout_path, work, edited=None):
     put(src, 'StairEdges', 'END\n')
     put(src, 'VirtualTris', 'END\n')
     put(src, 'grass', 'Grass\nEndGrass\n')
-    put(src, 'marks.cp', walk.marks(points, links, ground.height, (CX, GROUND, CZ)))
+    if len(points) > 65535:     # the compiled level numbers walking points in 16 bits: past that, links wrap round
+        raise SystemExit('%s: %d walking points, and a level can number only 65535; make the map smaller or its '
+                         'walking grid coarser' % (name, len(points)))
+    put(src, 'marks.cp', graph.marks((CX, GROUND, CZ)) if graph else
+        walk.marks(points, links, ground.height, (CX, GROUND, CZ)))
     put(src, 'LMPInfo', b'')
 
     if splat:
@@ -504,13 +526,23 @@ def build(layout_path, work, edited=None):
     put(work, 'named.json', json.dumps(named).encode())
 
     # where fighters and patrol routes go, each moved to the nearest walking point that can be got to
-    open_points = [points[k][:2] for k in seen if not points[k][3]] or [p[:2] for p in points]
+    indoors = layout.get('indoors', False)              # the fight is inside: fighters may start under a roof
+    open_points = [points[k][:2] for k in seen if k < floor and (indoors or not points[k][3])] \
+        or [p[:2] for p in points[:floor]]
+    if dense:
+        near = walk.reachable(dense[1], min(range(len(dense[0])), key=lambda k: math.dist(dense[0][k][:2], points[start][:2])))
+        open_points = [dense[0][k][:2] for k in near if indoors or not dense[0][k][3]]
+
+    def crowded(p):                     # the game may set a fighter down anywhere within the spot's radius
+        return world.blocked(p, p, 1.0)
+
+    roomy = [p for p in open_points if not crowded(p)] or open_points
 
     def snap(at, what):
-        best = min(open_points, key=lambda p: math.dist(p, at))
+        best = min(roomy, key=lambda p: math.dist(p, at))
         if math.dist(best, at) > 2.5:
-            print('%s at %s moved %.1f m to reachable ground' % (what, at, math.dist(best, at)))
-        x, z = best if math.dist(best, at) > 0.8 else at
+            print('%s at %s moved %.1f m to open, reachable ground' % (what, at, math.dist(best, at)))
+        x, z = best if math.dist(best, at) > 0.8 or crowded(at) else at
         return list(move((x, ground.height(x, z), z)))
 
     battle = layout.get('battle_places', {})
@@ -518,7 +550,11 @@ def build(layout_path, work, edited=None):
     patrols = [[p['name'], [snap(at, p['name']) for at in p['nodes']]] for p in layout.get('patrols', [])]
     put(work, 'spots.json', json.dumps({'spots': spots, 'patrols': patrols}).encode())
     edge = half + 8
-    put(src, 'Minimap.tga', images.tga_write(minimap(ground, placed, edge, 512 / (2 * edge))))
+    shown = [([r['shape'].verts[i] for i in face], r['texture']) for r in geom_records
+             if not r['far'] and not (r['group'] and r['group'][1] > 1)     # upper floors and roofs off: a plan
+             for face in r['shape'].faces]
+    put(src, 'Minimap.tga', minimap.draw(shown, edge, os.path.join(work, 'textures'),
+                                         settings.get('game', GAME)))
     put(src, 'Minimap.ini', 'Move %g %g\r\nSize %d %d \r\n' % (CX, CZ, 2 * edge, 2 * edge))
     print('%s: %d records, %d lamps' % (name, len(geom_records), len(lamps)))
 

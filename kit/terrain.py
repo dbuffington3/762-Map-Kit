@@ -44,15 +44,17 @@ class Noise:
 class Terrain:
     step = 2.0                                            # spacing of the drawn ground inside the square
 
-    def __init__(self, half, seed, hills=(), peak=46.0, channels=(), plateaus=(), relief=(), roads=()):
+    def __init__(self, half, seed, hills=(), peak=46.0, channels=(), plateaus=(), relief=(), roads=(), rough=1.0):
         """half: half the side of the playable square.  hills: [(x, z, radius, height)] inside it.
         relief: [(width, height)] layers of rolling ground, each rising and falling about that much over that width."""
         self.half, self.hills, self.peak = float(half), list(hills), peak
         self.channels, self.plateaus = list(channels), list(plateaus)
         self.relief = list(relief)
+        self.rough = rough                               # 0 = dead flat open ground, for paving
         self.roads = [r for r in roads if r.get('flat')]   # levelled across, so they read as made roads
         self.noise = Noise(seed)
         self.pads = []                                   # (x0, z0, x1, z1, height) flattened under buildings
+        self.corners = {}                                # drawn-ground heights already worked out (use_drawn)
 
     def natural(self, x, z):
         h = self._open(x, z)
@@ -66,7 +68,7 @@ class Terrain:
 
     def _open(self, x, z):
         """The ground before roads and ravines are cut into it."""
-        h = self.noise.at(x, z, 19) * 0.9 + self.noise.at(x + 40, z - 13, 6) * 0.25
+        h = (self.noise.at(x, z, 19) * 0.9 + self.noise.at(x + 40, z - 13, 6) * 0.25) * self.rough
         for k, (width, high) in enumerate(self.relief):
             h += self.noise.at(x + 71 * k, z - 53 * k, width) * 2 * high
         for hx, hz, radius, high in self.hills:
@@ -163,23 +165,31 @@ class Terrain:
         """Draw the ground every `step` metres and make height() answer for that drawn surface, not the smooth
         function behind it, so that walkers and things stand on what is seen, cliffs and ramps included."""
         self.step, smooth, half = step, self.height, self.half
+        known = self.corners = {}            # the walk grid asks millions of times about the same few corners
+
+        def corner(x, z):
+            h = known.get((x, z))
+            if h is None:
+                h = known[x, z] = smooth(x, z)
+            return h
 
         def drawn(x, z):
             if max(abs(x), abs(z)) >= half:
                 return smooth(x, z)
             x0, z0 = (-half + step * math.floor((c + half) / step) for c in (x, z))
             u, v = (x - x0) / step, (z - z0) / step
-            a, c = smooth(x0, z0), smooth(x0 + step, z0 + step)
+            a, c = corner(x0, z0), corner(x0 + step, z0 + step)
             if u >= v:
-                b = smooth(x0 + step, z0)
+                b = corner(x0 + step, z0)
                 return a + (b - a) * u + (c - b) * v
-            b = smooth(x0, z0 + step)
+            b = corner(x0, z0 + step)
             return a + (c - b) * u + (b - a) * v
         self.height = drawn
 
     def add_pad(self, x0, z0, x1, z1):
         level = self.natural((x0 + x1) / 2, (z0 + z1) / 2)
         self.pads.append((x0, z0, x1, z1, level))
+        self.corners.clear()                             # a pad moves the ground
         return level
 
 

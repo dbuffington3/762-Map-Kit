@@ -36,7 +36,16 @@ If you already have quest fixes installed, `quest.py` asks which to keep (`--fix
 - `npcs`: `id`, `name`, `place`, `greeting`; optional `goodbye`, and `template` (which of the game's own
   character files to copy; default `HoseMendosa`).
 - `quests`: `id`, `title`, `giver`, the lines of dialogue and journal (see the example), `reward`,
-  optional `reputation`, and `enemies` with `enemy_place` (one quest per map may spawn enemies).
+  optional `reputation`, and `enemies`: the squads that appear when the job is taken (one quest per map may
+  spawn them).  Either a number with `enemy_place`, or a list with one entry for each squad:
+
+      "enemies": [{"place": "ambush_north", "count": 3}, {"place": "ambush_east", "count": 3}]
+
+  Every place must be in `places`, and a squad holds 1 to 15.  The job is done when every squad is dead.  Each
+  squad is its own script object with its own copy of the game's bandit settings file.  The squads are made
+  hostile a moment after they are asked for, because one hears it is under attack only once it has arrived.
+  **Not yet tried in the game.**  After adding places, rebuild the map (`make_map.py --install`), run
+  `quest.py --install` and start a new game.
 
 Text may not contain double quotes, backslashes or line breaks.
 

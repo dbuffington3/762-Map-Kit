@@ -359,7 +359,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--game', default=r'C:\Program Files (x86)\Steam\steamapps\common\7.62 Hard Life')
+    import settings
+    ap.add_argument('--game', default=settings.get('game', r'C:\Program Files (x86)\Steam\steamapps\common\7.62 Hard Life'))
     ap.add_argument('--port', type=int, default=8765)
     ap.add_argument('--no-browser', action='store_true')
     args = ap.parse_args()

@@ -73,10 +73,32 @@ def _inside_wall(cut, p):
     return any(abs(_dot(p, f['n']) - f['at']) < 0.03 and f['lo'] + 0.03 < _dot(p, f['t']) < f['hi'] - 0.03 for f in cut)
 
 
+def _index(cut):
+    """near(p): the faces that pass within a couple of metres of p.  A big map has thousands of them, and
+    comparing every one with every other takes many minutes."""
+    cells = {}
+    for f in cut:
+        steps = int((f['hi'] - f['lo']) / 1.0) + 1
+        for k in range(steps + 1):
+            x, z = _end(f, f['lo'] + (f['hi'] - f['lo']) * k / steps)
+            found = cells.setdefault((int(x // 3), int(z // 3)), {})
+            found[id(f)] = f
+
+    def near(p):
+        i, j = int(p[0] // 3), int(p[1] // 3)
+        out = {}
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                out.update(cells.get((i + di, j + dj), ()))
+        return out.values()
+    return near
+
+
 def corners(tris, height, run=0.45):
     """[(point (x, z), away from the wall, towards open space)] for both faces of every convex edge.
     run: a face shorter than this is too short to hide behind (posts, rails, trim)."""
     cut = faces(tris, height)
+    near = _index(cut)
     out = []
     for f in cut:
         if f['hi'] - f['lo'] < run:
@@ -85,10 +107,10 @@ def corners(tris, height, run=0.45):
             edge, towards = _end(f, along), (f['t'][0] * sign, f['t'][1] * sign)
             behind = _step(edge, f['n'], -0.06)
             if not any(g is not f and LEAST <= _angle(f['n'], g['n']) <= MOST and _dot(g['n'], towards) > 0
-                       and _on(g, behind, 0.06) for g in cut):
+                       and _on(g, behind, 0.06) for g in near(behind)):
                 continue
             p = _step(_step(edge, towards, -SHORT), f['n'], OFF)
-            if not _inside_wall(cut, p):
+            if not _inside_wall(near(p), p):
                 out.append((p, f['n'], towards))
     return out
 
@@ -109,6 +131,7 @@ def doorways(tris, floor):
     doorway against the jamb.  Turning from the first leaves a man in front of the door looking through;
     turning from the second takes him in, facing back along the wall he came past."""
     low, high = faces(tris, floor + 0.4), faces(tris, floor + 1.3)
+    near_low, near_high = _index(low), _index(high)
     found = []
     for f in high:
         lo, hi, n, t = f['lo'], f['hi'], f['n'], f['t']
@@ -121,9 +144,9 @@ def doorways(tris, floor):
                 return False
             gap = _dot(_end(g, (g['lo'] + g['hi']) / 2), n) - f['at']
             return 0.7 <= gap <= 2.2 and g['lo'] - 0.05 <= _dot(_step(middle, n, gap), g['t']) <= g['hi'] + 0.05
-        if not any(opposite(g) for g in high):              # nothing facing it: not an opening
+        if not any(opposite(g) for g in near_high(middle)):              # nothing facing it: not an opening
             continue
-        if not any(_angle(n, g['n']) < 10 and _on(g, middle, 0.08) for g in low):
+        if not any(_angle(n, g['n']) < 10 and _on(g, middle, 0.08) for g in near_low(middle)):
             continue                                        # a sill below: a window
         for along, sign in ((lo, -1), (hi, 1)):
             edge, towards = _end(f, along), (t[0] * sign, t[1] * sign)

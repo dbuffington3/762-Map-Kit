@@ -19,17 +19,21 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '..', 'scripts')]
 import build
+import e5open
 import e5pack
+import e5spots
 import gamemodels
 import images
+import minimap
+import settings
 import walk
 
-E5 = os.environ.get('MAPKIT_E5', r'C:\Program Files (x86)\Steam\steamapps\common\E5')
-GAME = os.environ.get('MAPKIT_GAME', r'C:\Program Files (x86)\Steam\steamapps\common\7.62 Hard Life')
+E5 = settings.get('e5', r'C:\Program Files (x86)\Steam\steamapps\common\E5')
+GAME = settings.get('game', r'C:\Program Files (x86)\Steam\steamapps\common\7.62 Hard Life')
 
 
 def mesh(data):
-    """(vertices, uvs, faces, texture names) of one .mesh.bin."""
+    """(vertices, uvs, faces, texture names, each face's texture number) of one .mesh.bin."""
     _, nv, nt = struct.unpack_from('<BII', data)
     # a vertex is position, a colour in some (32 bytes, not 28), then two sets of texture coordinates;
     # the right size is the one whose triangle list uses every vertex
@@ -50,7 +54,9 @@ def mesh(data):
         uvs.append((u if math.isfinite(u) else 0.0, v if math.isfinite(v) else 0.0))   # some panes hold NaN
     faces = [index[k:k + 3] for k in range(0, 3 * nt, 3)]
     names = [m.decode('cp1251') for m in re.findall(rb'MEDIA\\([^\x00]*?\.(?:TGA|DDS|BMP))', data[at:], re.I)]
-    return verts, uvs, faces, names
+    at += 6 * nt
+    used = struct.unpack_from('<%dI' % nt, data, at) if at + 4 * nt <= len(data) else (0,) * nt
+    return verts, uvs, faces, names, [k if k < len(names) else 0 for k in used]
 
 
 def split(verts, uvs, faces, limit=6000):
@@ -85,11 +91,11 @@ def walk_grid(data):
         near = []
         for _ in range(many):
             other, kind = struct.unpack_from('<HB', data, at)
-            if other >= count or kind > 3:
+            if other >= count or kind > 32:
                 raise ValueError('walk links: point %d has a link of an unknown form' % k)
             near.append(other)
-            # number, kind (bits add doors or climbs), their data, count of extra items, 0, items, 0
-            head = 3 + (2 if kind & 1 else 0) + (4 if kind & 2 else 0)
+            # number, how many doors or climbs it has, two bytes each, count of extra items, 0, items, 0
+            head = 3 + 2 * kind
             at += head + 3 + 5 * data[at + head]
         links.append(near)
     return points, links
@@ -111,6 +117,29 @@ def spread(points, many, start):
     while len(chosen) < many:
         chosen.append(max(points, key=lambda p: min(math.dist(p, c) for c in chosen)))
     return chosen
+
+
+def lamp(at, reach, strength, colour=(255, 190, 110)):
+    return 'Omni %f %f %f  Range %f  Color %d %d %d  Intensity %f' % (
+        tuple(at) + (reach,) + tuple(c * 257 for c in colour) + (strength,))
+
+
+def e5_lamps(pack):
+    """E5's lamps, warmed.  Its wide dim tinted lamps out of doors are its own moonlight and are left out:
+    7.62 lights the night itself, and they tinted the whole map."""
+    out = []
+    if 'TORCH.INI' in pack.entries:
+        for line in pack.read('TORCH.INI').decode('cp1251').splitlines():
+            w = line.split()
+            if not w or w[0] not in ('Omni', 'Spot'):
+                continue
+            reach, strength = float(w[w.index('Range') + 1]), float(w[w.index('Intensity') + 1])
+            if reach >= 16 and strength < 0.6:
+                continue
+            at = w.index('Color') + 1
+            w[at:at + 3] = [str(c * 257) for c in (255, 190, 110)]
+            out.append(' '.join(w))
+    return out
 
 
 def main(layout_path, work):
@@ -137,39 +166,98 @@ def main(layout_path, work):
         words = re.sub(r'\bSWITCH(\s+-?[\d.]+){3}|\bHasAnimation\b', ' ', words)
         records.append((' '.join(words.split()), file, ' '.join(middle.split()), title, after.strip()))
 
+    pieces, dropped = [], set()
+    points, links = walk_grid(pack.read('MARKS.CP'))     # the walking grid, as E5's makers laid it out
+    if layout.get('open'):                              # solid blocks become buildings that can be entered
+        meshes = [None if isinstance(r, str) else mesh(pack.read(r[1].upper() + '.BIN')) for r in records]
+        at = [k for k, m in enumerate(meshes) if m and m[2] and m[3]]
+        objs = [{'words': records[k][0], 'verts': meshes[k][0], 'uvs': meshes[k][1], 'faces': meshes[k][2],
+                 'texture': meshes[k][3][0].split(chr(92))[-1],
+                 'mats': [meshes[k][3][m].split(chr(92))[-1] for m in meshes[k][4]]} for k in at]
+        pieces, drop, points, links, report = e5open.open_blocks(objs, points, links)
+        dropped = {at[k] for k in drop}
+        print(*report, sep='\n')
+
     index, phys, textures, footprints = [], [], set(), {}
-    verts_all, number = [], 0
-    for record in records:
+    verts_all, number, triangles = [], 0, []
+    standing = []                                       # what one can stand on or bump into
+    smallest = {}
+    for position, record in enumerate(records):
+        found = None if isinstance(record, str) else re.search(r'Building (\d+) INNER', record[0])
+        if not found:
+            continue
+        verts = mesh(pack.read(record[1].upper() + '.BIN'))[0]
+        if not verts:
+            continue
+        footprints.setdefault(int(found.group(1)), []).extend(verts)
+        size = sum((max(c) - min(c)) ** 2 for c in zip(*verts))
+        if size < smallest.get(found.group(1), (1e18, 0))[0]:
+            smallest[found.group(1)] = (size, position)
+    keep = {position for _, position in smallest.values()}
+    for position, record in enumerate(records):
+        if position in dropped:
+            continue
         if isinstance(record, str):
             index.append(record)
             phys.append(record)
             continue
         words, file, middle, title, after = record
-        verts, uvs, faces, names = mesh(pack.read(file.upper() + '.BIN'))
+        verts, uvs, faces, names, used = mesh(pack.read(file.upper() + '.BIN'))
         if not faces or not names:
             continue
         textures.update(names)
         textures.update(re.findall(r'"([^"]+\.(?:tga|dds|bmp))"', middle, re.I))
         verts_all += verts
-        inner = re.search(r'Building (\d+) INNER', words)
-        if inner:
-            footprints.setdefault(int(inner.group(1)), []).extend(verts)
-        whole = len(faces) <= 6000 or 'TREE' in words
-        for part, (v, t, f) in enumerate([(verts, uvs, faces)] if whole else split(verts, uvs, faces)):
+        if position not in keep and re.search(r'Building \d+ INNER', words):
+            words = ' '.join(re.sub(r'\bBuilding \d+|\bINNER\b', '', words).split())
+        pieces_of = []                                  # one record for each texture the mesh uses
+        for k in sorted(set(used)):
+            mine = [face for face, m in zip(faces, used) if m == k]
+            pieces_of += [(names[k], part) for part in split(verts, uvs, mine)]
+        for part, (material, (v, t, f)) in enumerate(pieces_of):
             label = 'EO%d%s' % (number, re.sub(r'[^\w]', '_', title) + ('_%d' % part if part else ''))
-            body = gamemodels._mesh_text(label, v, f, t, names[0])
+            body = gamemodels._mesh_text(label, v, f, t, material, middle)
             line = ' '.join(x for x in (words, 'm%d.mesh' % number, middle, '"%s"' % label, 'coord=0.0 0.0 0.0', after) if x)
             build.put(src, 'm%d.mesh' % number, body)
             index.append(line)
             if 'PASSABLE' not in words.split():
                 build.put(src, os.path.join('PhysicsGeom', 'm%d.mesh' % number), body)
                 phys.append(line)
+                standing += [[v[i] for i in face] for face in f]
+            triangles += [([v[i] for i in face], material) for face in f]
             number += 1
 
-    # the walking grid, as E5's makers laid it out
-    points, links = walk_grid(pack.read('MARKS.CP'))
+    # the new walls, floors and stairs of the opened buildings, grouped as the kit's own buildings are
+    group = None
+    for r in build.records(pieces, [], build.assets.geom.Piece())[0] if pieces else []:
+        if r['group'] != group:
+            if group is not None:
+                closed = ['GroupEnd'] + ([] if r['group'][0] == group[0] else ['GroupEnd'])
+                index += closed
+                phys += closed
+            opening = ([] if group and r['group'][0] == group[0] else ['GroupStart']) + ['GroupStart']
+            index += opening
+            phys += opening
+            group = r['group']
+        shape, texture = r['shape'], r['texture'] + '.tga'
+        textures.add(texture)
+        verts_all += shape.verts
+        triangles += [([shape.verts[i] for i in face], texture) for face in shape.faces]
+        standing += [[shape.verts[i] for i in face] for face in shape.faces]
+        body = gamemodels._mesh_text(r['name'], shape.verts, shape.faces, shape.uvs, texture)
+        line = '%s m%d.mesh "%s" coord=0.0 0.0 0.0' % (r['words'], number, r['name'])
+        build.put(src, 'm%d.mesh' % number, body)
+        build.put(src, os.path.join('PhysicsGeom', 'm%d.mesh' % number), body)
+        index.append(line)
+        phys.append(line)
+        number += 1
+    if group is not None:
+        index += ['GroupEnd', 'GroupEnd']
+        phys += ['GroupEnd', 'GroupEnd']
+
     boxes = {n: (min(p[0] for p in v), min(p[2] for p in v), max(p[0] for p in v), max(p[2] for p in v))
              for n, v in footprints.items()}
+    boxes.update({3 + k: (p.footprint[0], p.footprint[1], p.footprint[2], p.footprint[3]) for k, p in enumerate(pieces)})
     out = [struct.pack('<fi', -1.0, len(points))]
     for pos, normals, flags in points:
         inside = next((n for n, (x0, z0, x1, z1) in boxes.items() if x0 < pos[0] < x1 and z0 < pos[2] < z1), 0)
@@ -212,10 +300,7 @@ def main(layout_path, work):
         count = sum(' coord=' in x for x in lines)
         build.put(src, os.path.join(folder, 'index.s3p'), 'Version 3\n%d\n' % count + ''.join(x + '\n' for x in lines))
 
-    lamps = []
-    if 'TORCH.INI' in pack.entries:
-        lamps = [l.strip() for l in pack.read('TORCH.INI').decode('cp1251').splitlines()
-                 if l.strip().startswith(('Omni', 'Spot'))]
+    lamps = e5_lamps(pack) + [lamp((x, y, z), r, i) for p in pieces for x, y, z, r, i in p.lamps]
     build.put(src, 'Torch.ini', 'ALIF 2\nCount %d\n' % len(lamps) + ''.join(l + '\n' for l in lamps))
     build.put(src, 'LevelBuild.cfg', 'ProcessSamples ' + '1 ' * 16 + '\n')
     build.put(src, os.path.join('Spots', 'Spots.dir'), 'END\n')
@@ -248,32 +333,39 @@ def main(layout_path, work):
     at = {(p[0], p[2]): p for p in ground}
     cx, cz = (min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2
     edges = [(cx, min(zs)), (max(xs), cz), (cx, max(zs)), (min(xs), cz)]
-    entries = [list(at[min(xz, key=lambda p: math.dist(p, e))]) for e in edges]
+    ground_of = e5spots.Ground(standing)
+
+    def safe(p, reach):
+        return ground_of.place(at[p], reach)
+
+    entries = []
+    for edge_at in edges:                               # the nearest spot to each side with room for a squad
+        for reach in (3.0, 2.0, 1.2):
+            found = next((q for p in sorted(xz, key=lambda p: math.dist(p, edge_at)) if (q := safe(p, reach))), None)
+            if found:
+                break
+        entries.append(list(found or at[min(xz, key=lambda p: math.dist(p, edge_at))]))
     build.put(work, 'places.json', json.dumps(entries).encode())
     build.put(work, 'exits.json', json.dumps(entries).encode())
     build.put(work, 'named.json', b'{}')
     south = sorted(xz, key=lambda p: p[1])[:max(40, len(xz) // 12)]
     rest = [p for p in xz if p[1] > min(zs) + (max(zs) - min(zs)) * 0.4]
-    spots = [['attack', list(at[p])] for p in spread(south, 4, (cx, min(zs)))]
+    roomy = {p: q for p in xz if (q := safe(p, 1.2))}
+    south = [p for p in south if p in roomy] or south
+    rest = [p for p in rest if p in roomy] or rest
+    spots = [['attack', list(roomy.get(p) or at[p])] for p in spread(south, 4, (cx, min(zs)))]
     chosen = spread(rest, 19, (cx, cz))
     kinds = ['commander'] + ['guard'] * 12 + ['sniper'] * 2 + ['machinegunner'] * 2 + ['defend'] * 2
-    spots += [[kind, list(at[p])] for kind, p in zip(kinds, chosen)]
+    spots += [[kind, list(roomy.get(p) or at[p])] for kind, p in zip(kinds, chosen)]
     build.put(work, 'spots.json', json.dumps({'spots': spots, 'patrols': []}).encode())
 
-    # the in-game map picture: the walking grid from above
-    edge, size = half - 37, 512
-    rgba = bytearray((52, 66, 40, 255) * (size * size))
-    scale = size / (2 * edge)
-    for pos, _, _ in points:
-        i, j = int((pos[0] + edge) * scale), int((edge - pos[2]) * scale)
-        for di in range(-2, 3):
-            for dj in range(-2, 3):
-                if 0 <= i + di < size and 0 <= j + dj < size:
-                    rgba[((j + dj) * size + i + di) * 4:((j + dj) * size + i + di) * 4 + 4] = bytes((128, 120, 90, 255))
-    build.put(src, 'Minimap.tga', images.tga_write((size, size, bytes(rgba))))
+    # the in-game map picture
+    edge = half - 37
+    build.put(src, 'Minimap.tga', minimap.draw(triangles, edge, os.path.join(work, 'textures'), GAME))
     build.put(src, 'Minimap.ini', 'Move 0 0\r\nSize %d %d \r\n' % (2 * edge, 2 * edge))
     print('%s: %d records (%d for walking into), %d portal lines left out' % (name, len(index), len(phys), portals))
     print('walking points %d (%d connected), buildings %d, lamps %d' % (len(points), len(area), len(boxes), len(lamps)))
+    print('places with room: %d of %d walking points on the ground' % (len(roomy), len(xz)))
     print('textures %d, %d copied from E5, not found: %s' % (len(textures), copied, lost or 'none'))
 
 

@@ -5,7 +5,7 @@
  "title": "Dead Drop",
  "game": {
   "id": "MkDeadDrop",
-  "battle": true
+  "battle": true, "visit": [441, 295], "visit_foes": [{"place": "mk_yard", "count": 9}]
  },
  "description": "A smugglers' yard beyond a gully where the road bridge has fallen. Climb through under the span, or go round by the goat path or the ford.",
  "sheer": true,

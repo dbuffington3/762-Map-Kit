@@ -55,10 +55,12 @@ class World:
         return False
 
 
-def grid(world, half, footprints, doors, tris):
+def grid(world, half, footprints, doors, tris, spacing=1):
     """Returns (points, links): point = (x, z, two wall normals, building number, flags).
 
     footprints: [(number, x0, z0, x1, z1)]; doors: [(x, z, out x, out z)]; tris: wall triangles.
+    spacing: 1, or 2 to use one point per 2 x 2 m wherever nothing solid is near (very large maps: a level can
+    number only 65535 points).
     """
     points, links = [], []
     zero = (0.0,) * 6
@@ -83,11 +85,26 @@ def grid(world, half, footprints, doors, tris):
         return k
 
     span = int(half)
-    for i in range(-span, span):
-        for j in range(-span, span):
-            x, z = i + 0.5, j + 0.5
-            if not world.blocked((x, z), (x, z), 0.28) and not (world.sheer and world.cliff(x, z)):
-                add(x, z)
+
+    def open_square(i, j):
+        """Is nothing solid in the 2 x 2 m square at (i, j)?"""
+        return not any(world.blocked((i + u, j + v), (i + u, j + v), 0.45)
+                       or (world.sheer and world.cliff(i + u, j + v))
+                       for u in (0.5, 1.5) for v in (0.5, 1.5))
+
+    wide = []
+    for i in range(-span, span, spacing):
+        for j in range(-span, span, spacing):
+            if spacing == 2 and i + 1 < span and j + 1 < span and open_square(i, j):
+                wide.append((i + 1.0, j + 1.0))
+                continue
+            for u in range(i, min(i + spacing, span)):
+                for v in range(j, min(j + spacing, span)):
+                    x, z = u + 0.5, v + 0.5
+                    if not world.blocked((x, z), (x, z), 0.28) and not (world.sheer and world.cliff(x, z)):
+                        add(x, z)
+    for x, z in wide:                                      # after the fine ones, so that they reach across to them
+        add(x, z, reach=2.9)
     for x, z, ox, oz in doors:                             # a narrow door needs its own points
         for far in (-0.6, 0.0, 0.6):
             px, pz = x + ox * far, z + oz * far

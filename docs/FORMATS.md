@@ -96,6 +96,22 @@ int   linkGroupCount      a wrong value here crashes the compiler
 ...link groups (layout in SLevelBuild::Compress, untested)
 ```
 
+In shipped levels a link is not only to a neighbour: a typical point has 24 to 33 links, typically 10 to 22 m long,
+the longest over 200 m (Sagrada, Santa_Mariya).  E5's grids look the same (Horta: 32 links, 13 m).  That these are
+clear straight walks is inferred from the lengths.
+
+## How big can a level be?
+
+Read from the code of the debug build (2026-12-27), not tested at the extremes:
+
+- `WorldGeometryData::CalculateWorldSize` takes the farthest vertex from zero as the half-size.  No cap.
+- `PhysControllerData::BuildCollMatrices` makes a fixed 64 x 64 grid over it, and `World::AddToCPHash` sorts
+  walking points into a 64 x 64 grid.  Cells grow with the map (312 m half-size: 9.75 m cells), so a bigger,
+  equally dense map puts more into each cell.
+- A half-size of 312 m has been seen running (a kit map's camera box).
+
+So no 600 m limit was found in these parts.  The renderer, the level compiler and line of sight were not read.
+
 ## Output
 
 Written to the output folder: `MeshBase.dat`, `PhysicsGeom\MeshBase.dat`, `Index.s3p`, `CollideTri`,

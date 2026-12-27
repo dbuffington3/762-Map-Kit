@@ -22,6 +22,8 @@ RANDOM_SECTOR = 'Object[584]'       # the class of the maps used when a patrol c
 ENEMY = 'Object[511]'               # StdBanditsRegular: the game's ordinary bandit
 PLAYER = 'Object[601]'
 LOG = 'Object^[0:DebugModule].WriteToLog("mapkit : %s");'
+BANDITS = 'Object[507]'             # StdBanditsBase: what every squad of bandits is made from
+MOST_BANDITS = 15                   # the most the game's own ordinary squad holds
 
 
 def q(text):
@@ -106,6 +108,87 @@ def declare(module, obj, base, attrs, methods, after):
     module.initial.append('%s = ObjectRef[0];' % obj)
 
 
+def enemy_groups(quest):
+    """[(place, count)] of a quest.  "enemies" is a list of {"place", "count"}, or a number with "enemy_place"."""
+    wanted = quest.get('enemies') or []
+    if not isinstance(wanted, list):
+        wanted = [{'place': quest.get('enemy_place'), 'count': wanted}]
+    groups = [(g.get('place'), int(g.get('count', 0))) for g in wanted]
+    for place, count in groups:
+        if not 1 <= count <= MOST_BANDITS:
+            raise SystemExit('quest %s: a group holds 1 to %d enemies, not %d (at %s)'
+                             % (quest['id'], MOST_BANDITS, count, place))
+    return groups
+
+
+def group_name(quest, k):
+    return '%sFoes%d' % (ident(quest['id']), k + 1)
+
+
+def make_group(module, name):
+    """A squad of its own.  Like the game's extra squads it needs its own lists and its own settings file, or two
+    squads would answer to each other's events."""
+    obj = 'Object^[%d:%s]' % (module.take('objects'), name)
+    module.top.append('%s;\n' % obj)
+    attrs = [(2, field, 'ref(List^[%d:%s.%s])' % (module.take('lists'), name, field))
+             for field in ('MyFriends', 'MyEnemies', 'LocalIDList')]
+    attrs += [(0, 'MaxCount', str(MOST_BANDITS)), (1, 'UsualPlace', q('guard place'))]
+    declare(module, obj, BANDITS, attrs, [], ['RegisterMe(%s);' % q(name + '.ini')])
+    return obj
+
+
+def attack(module, squad):
+    """Turn a squad on the player, the way the game's own ambushes do: make them enemies.  (BecomeHostile only
+    announces an attack, and in game the squads stayed neutral.)  Said at once, so the characters are hostile as they
+    arrive, and the sector's attitudes are worked out again once they have."""
+    return ['%s.BecomeEnemy(%s);' % (squad, PLAYER)] + [
+        'on_event^(-%d, (event_id("T1") + %d), %s.MySector.RebuildAttitudes(), 0);' % (module.event_id(), wait, squad)
+        for wait in (2, 10)]
+
+
+def visit_squads(layout):
+    """[(script name, place, count)] of the squads waiting on a walk-in square ("game": "visit_foes")."""
+    game = layout['game']
+    squads = []
+    for k, group in enumerate(game.get('visit_foes', [])):
+        count = int(group.get('count', 0))
+        if not game.get('visit') or not 1 <= count <= MOST_BANDITS:
+            raise SystemExit('%s: visit_foes needs "visit" and squads of 1 to %d' % (layout['name'], MOST_BANDITS))
+        squads.append(('%sVisitFoes%d' % (ident(game['id']), k + 1), group.get('place'), count))
+    return squads
+
+
+def character_files(game_dir, layout):
+    """The character files the script's people and squads are read from."""
+    game = layout['game']
+    files = {'Data/ActorsINI/%s.ini' % n['id']: actor_ini(game_dir, n) for n in game.get('npcs', [])}
+    squads = [group_name(quest, k) for quest in game.get('quests', []) for k in range(len(enemy_groups(quest)))]
+    squads += [name for name, _, _ in visit_squads(layout)]
+    if squads:
+        with zipfile.ZipFile(os.path.join(game_dir, 'Data', 'HardLife.zip')) as z:
+            names = {n.upper(): n for n in z.namelist()}
+            bandit = z.read(names['ACTORSINI/BANDITS/REGULAR.INI'])
+        files.update({'Data/ActorsINI/%s.ini' % name: bandit for name in squads})
+    return files
+
+
+def visit_files(game_dir, layout):
+    """The world-map square of a battle map's "visit": [x, y], made from the map's installed sector files."""
+    spot, name = layout['game'].get('visit'), layout['name']
+    if not spot:
+        return {}
+    if not layout['game'].get('battle'):
+        raise SystemExit('%s: "visit" is for battle maps; a town is on the world map already ("world")' % name)
+    source = os.path.join(game_dir, 'Data', 'WorldINI', 'Sectors', sector_stem(name, True) + '.ini')
+    if not os.path.exists(source):
+        raise SystemExit('%s: run make_map.py --install for it first' % name)
+    with open(source, 'rb') as f, open(source + '.places', 'rb') as g:
+        ini, places = f.read(), g.read()
+    ini = ini.replace(b'Pos Random', b'Pos %g %g' % tuple(spot)).replace(b'Visible 0', b'Visible 1')
+    stem = 'Data/WorldINI/Sectors/Visit_%s.ini' % name
+    return {stem: ini, stem + '.places': places}
+
+
 def add_game(module, layout):
     game, name = layout['game'], layout['name']
     places = set(game.get('places', {}))
@@ -123,13 +206,29 @@ def add_game(module, layout):
         methods.append(('LoadMe', module.phrase('%s::LoadMe' % ident(game['id']), [
             'super.LoadMe();', '%s.BecomeNeutral(%s);' % (ENEMY, PLAYER), '%s.Resurrect();' % ENEMY,
             '%s.Count = %d;' % (ENEMY, int(patrol['walkers'])), '%s.LocationInSector = %s;' % (ENEMY, q(route)),
-            '%s.MySector = %s;' % (ENEMY, town), '%s.LoadMe();' % ENEMY, '%s.BecomeHostile();' % ENEMY])))
+            '%s.MySector = %s;' % (ENEMY, town), '%s.LoadMe();' % ENEMY] + attack(module, ENEMY))))
     if game.get('battle'):
         if game.get('npcs') or game.get('quests'):
             raise SystemExit('a battle map is chosen by the game in a fight: it cannot hold characters or quests')
         declare(module, town, RANDOM_SECTOR, [], methods, register)
     else:
         declare(module, town, STD_SECTOR, [(0, 'CanBuildPatrol', '0')], methods, register + ['Show();'])
+
+    if game.get('visit'):
+        # a second, visible square over the same level, so an ambush map can also be walked into
+        square = 'Object^[%d:%sVisit]' % (module.take('objects'), game['id'])
+        module.top.append('%s;\n' % square)
+        waiting = []                                    # squads that are there when the player walks in
+        arrive = ['super.LoadMe();']
+        for squad_name, place, count in visit_squads(layout):
+            squad = make_group(module, squad_name)
+            arrive += ['%s.BecomeNeutral(%s);' % (squad, PLAYER), '%s.Resurrect();' % squad,
+                       '%s.Count = %d;' % (squad, count), '%s.LocationInSector = %s;' % (squad, q(place)),
+                       '%s.MySector = %s;' % (squad, square), '%s.LoadMe();' % squad] + attack(module, squad)
+        if len(arrive) > 1:
+            waiting.append(('LoadMe', module.phrase('%sVisit::LoadMe' % ident(game['id']), arrive)))
+        declare(module, square, STD_SECTOR, [(0, 'CanBuildPatrol', '0')], waiting,
+                ['RegisterMe(%s);' % q('Visit_%s.ini' % name), 'SetOwner(2);', 'Show();'])
 
     people = {}
     for npc in game.get('npcs', []):
@@ -167,23 +266,31 @@ def add_game(module, layout):
         def reply(line, value):
             return ['answer (%s, %s) {' % (q(quest[line]), value), '', '};']
 
-        count, spot = int(quest.get('enemies', 0)), quest.get('enemy_place')
-        if count:
-            if enemies_used or spot not in places:
-                raise SystemExit('quest %s: one quest per map may spawn enemies, at a place in game.places' % key)
+        groups = enemy_groups(quest)
+        if groups:
+            if enemies_used or any(spot not in places for spot, _ in groups):
+                raise SystemExit('quest %s: one quest per map may spawn enemies, each group at a place in '
+                                 'game.places' % key)
             enemies_used = True
         reached = module.phrase('%s::GoalReached' % key, [
             'if ((ObjectRef[0].State == -11109)) {', '    ObjectRef[0].State = -11108;',
             '    ' + journal('journal_cleared'), '};'])
 
         take = ['ObjectRef[0].State = -11109;', journal('journal_taken')]
-        if count:
-            take += [
-                '%s.BecomeNeutral(%s);' % (ENEMY, PLAYER), '%s.Resurrect();' % ENEMY,
-                '%s.Count = %d;' % (ENEMY, count), '%s.LocationInSector = %s;' % (ENEMY, q(spot)),
-                '%s.MySector = %s;' % (ENEMY, town), '%s.LoadMe();' % ENEMY, '%s.BecomeHostile();' % ENEMY,
-                'on_event^(-%d, event_expr((("\\"" + ("Killed finally " + %s.ININame)) + "\\"")), '
-                'ObjectRef[0].GoalReached(), 0);' % (module.event_id(), ENEMY)]
+        down = None
+        if groups:
+            down = module.phrase('%s::GroupDown' % key, [
+                'ObjectRef[0].GroupsLeft--;', 'if (!((ObjectRef[0].GroupsLeft > 0))) {',
+                '    ObjectRef[0].GoalReached();', '};'])
+            take.append('ObjectRef[0].GroupsLeft = %d;' % len(groups))
+            for k, (spot, count) in enumerate(groups):
+                squad = make_group(module, group_name(quest, k))
+                take += [
+                    '%s.BecomeNeutral(%s);' % (squad, PLAYER), '%s.Resurrect();' % squad,
+                    '%s.Count = %d;' % (squad, count), '%s.LocationInSector = %s;' % (squad, q(spot)),
+                    '%s.MySector = %s;' % (squad, town), '%s.LoadMe();' % squad,
+                    'on_event^(-%d, event_expr((("\\"" + ("Killed finally " + %s.ININame)) + "\\"")), '
+                    'ObjectRef[0].GroupDown(), 0);' % (module.event_id(), squad)] + attack(module, squad)
         else:
             take.append('ObjectRef[0].GoalReached();')
         taken = module.phrase('%s::TakeQuest' % key, take)
@@ -224,7 +331,10 @@ def add_game(module, layout):
                 '    }', '    when (3) {', '        ' + call(remind), '    }', '};'],
                 flags[3])),
         ]
-        declare(module, obj, STD_QUEST, [], methods, ['RegisterMe(%s);' % q(quest['title']), 'State = -11110;'])
+        if down:
+            methods.append(('GroupDown', down))
+        declare(module, obj, STD_QUEST, [(0, 'GroupsLeft', '0')] if down else [], methods,
+                ['RegisterMe(%s);' % q(quest['title']), 'State = -11110;'])
         module.initial.append('%s.AddQuest(%s, Object[0]);' % (people[giver], obj))
 
 
@@ -245,14 +355,17 @@ def main():
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser()
     ap.add_argument('layout', nargs='+', help='every map that should be in the game: the script is rebuilt whole')
-    ap.add_argument('--game', required=True)
-    ap.add_argument('--questkit', default=os.path.join(here, '..', '..', 'questkit'))
+    ap.add_argument('--game', help='default: see kit/settings.py')
+    ap.add_argument('--questkit', help='default: see kit/settings.py, else a questkit folder beside the kit')
     ap.add_argument('--fix', action='append', help='your own quest fixes to keep (default: all in questkit/fixes)')
     ap.add_argument('--no-fixes', action='store_true', help='build without any fixes of your own')
     ap.add_argument('--install', action='store_true')
     ap.add_argument('--drop', action='store_true', help='with --install: forget installed maps not named now')
     ap.add_argument('--remove', action='store_true', help='take the quest script and characters out again')
     args = ap.parse_args()
+    import settings
+    args.game = settings.need(args.game, 'game')
+    args.questkit = args.questkit or settings.get('questkit', os.path.join(here, '..', '..', 'questkit'))
     layouts = []
     for path in args.layout:
         with open(path, encoding='utf-8') as f:
@@ -320,7 +433,7 @@ def main():
         for name in missing:
             Installed(args.game, name + '_game').remove()
         for layout in layouts:
-            files = {'Data/ActorsINI/%s.ini' % n['id']: actor_ini(args.game, n) for n in layout['game'].get('npcs', [])}
+            files = character_files(args.game, layout)
             if files:
                 Installed(args.game, layout['name'] + '_game').add(files)
         qkinstall.install('HardLife', os.path.dirname(out))       # first: it refuses while the game runs
@@ -328,6 +441,10 @@ def main():
         unbuilt = [n for n in battle if not rename_battle_files(args.game, n)]
         if unbuilt:
             print('not installed yet, run make_map.py --install for: %s' % ', '.join(unbuilt))
+        for layout in layouts:                                   # after the battle files have their names
+            files = visit_files(args.game, layout)
+            if files:
+                Installed(args.game, layout['name'] + '_game').add(files)
         battlelist.apply(args.game, added=battle)
         with open(record, 'w', encoding='utf-8') as f:
             json.dump(names, f)

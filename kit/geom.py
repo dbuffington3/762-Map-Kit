@@ -55,6 +55,8 @@ class Piece:
         self.building = building
         self.meshes, self.solids, self.doors = {}, [], []
         self.footprint = None               # (x0, z0, x1, z1) of the floor, buildings only
+        self.decks = []                     # raised walking surfaces: (centre line start, end) as (x, y, z), width
+        self.hollow = False                 # a building so large that loose things are scattered inside it
 
     def mesh(self, texture, level=1, kind='solid'):
         return self.meshes.setdefault((texture, level, kind), Mesh())
@@ -118,6 +120,7 @@ class Piece:
     def place(self, x, y, z, yaw):
         """A copy standing at (x, y, z), turned by yaw (radians)."""
         out = Piece(self.building)
+        out.hollow = self.hollow
         move = lambda p: (turn(p[0], p[2], yaw)[0] + x, p[1] + y, turn(p[0], p[2], yaw)[1] + z)
         for key, mesh in self.meshes.items():
             m = out.mesh(*key)
@@ -129,6 +132,8 @@ class Piece:
             px, pz = turn(dx, dz, yaw)
             qx, qz = turn(ox, oz, yaw)
             out.doors.append((px + x, pz + z, qx, qz))
+        for a, b, wide in self.decks:
+            out.decks.append((move(a), move(b), wide))
         if self.footprint:
             x0, z0, x1, z1 = self.footprint
             xs, zs = zip(*(turn(a, b, yaw) for a in (x0, x1) for b in (z0, z1)))

@@ -16,6 +16,7 @@ import xmesh
 
 PAGE = 512
 MAX_PAGES = 12
+MOST_PAGES = 24                             # as many as the largest shipped levels use
 PAD = 1
 
 
@@ -163,12 +164,21 @@ def main(src, density=4.0):
     # a big map cannot have the full resolution: start near what fits, or every step down is a whole layout again
     area = sum(np.prod(np.ptp(c['flat'].reshape(-1, 2), axis=0)) * (0.6 if c['ground'] else 1.0) ** 2
                * (0.14 if c['far'] else 1.0) ** 2 * (0.15 if c['normal'][1] < -0.9 else 1.0) ** 2 for c in charts)
-    density = min(density, (MAX_PAGES * PAGE * PAGE * 0.7 / max(area, 1.0)) ** 0.5)
+    limit = MAX_PAGES
+    if (limit * PAGE * PAGE * 0.7 / max(area, 1.0)) ** 0.5 < 2.0:        # shadows would be smears: a big map
+        limit = MOST_PAGES
+    wanted = min(density, (limit * PAGE * PAGE * 0.7 / max(area, 1.0)) ** 0.5)
+    density = wanted
     while True:
         sizes, scales, places, count = layout(charts, density)
-        if count <= MAX_PAGES:
+        if count <= limit:
             break
         density *= 0.9
+        if density < 0.05:                  # smaller charts are all padding by now: it would never fit
+            if limit == MOST_PAGES:
+                raise SystemExit('light map: %d surfaces are too many for %d pages; use fewer trees, plants or props'
+                                 % (len(charts), limit))
+            limit, density = MOST_PAGES, wanted     # very busy maps only: more pages
     lines, order = [], {}
     index, position, normal = [], [], []
     taken = np.zeros((count, PAGE, PAGE), np.uint8)          # 2 = a texel centre inside, 1 = padding only

@@ -94,10 +94,13 @@ def additions(questkit, layout):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('layout')
-    ap.add_argument('--game', required=True)
+    ap.add_argument('--game', help='default: see kit/settings.py')
     ap.add_argument('--out', required=True)
     ap.add_argument('--questkit', help='the questkit folder quest.py was run with')
     args = ap.parse_args()
+    import settings
+    args.game = settings.need(args.game, 'game')
+    args.questkit = args.questkit or settings.get('questkit')
     with open(args.layout, encoding='utf-8') as f:
         layout = json.load(f)
     files = installed_files(args.game, layout['name'])

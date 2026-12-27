@@ -10,6 +10,7 @@ import numpy as np
 
 import gamevehicles
 import geom
+import textures
 from geom import Piece
 
 # --- textures (names of files in the player's own Data/Media) -----------------------------------------
@@ -152,8 +153,8 @@ def longhouse(rng):
                  porch=True, rooms=2)
 
 
-def block_house(rng):
-    return house(rng, w=rng.uniform(5.5, 7.0), d=rng.uniform(5.0, 6.0), skin=rng.choice(PLASTER), kind='lean',
+def block_house(rng, skin=None):
+    return house(rng, w=rng.uniform(5.5, 7.0), d=rng.uniform(5.0, 6.0), skin=skin or rng.choice(PLASTER), kind='lean',
                  porch=False)
 
 
@@ -749,8 +750,350 @@ def truck(rng):
     return p
 
 
+# --- warehouses and docks.  Cover is either full (2 m or more) or half (about 1.1 m: crouch and fire over) ------
+STEEL = 'wall_metal@flat_001n'
+FULL, HALF = 2.5, 1.1
+
+
+def warehouse(rng, w=36.0, d=24.0, high=6.0, skin=None):
+    """A big enterable shed: wide doors in all four sides, a row of columns, an office in one corner."""
+    skin = skin or rng.choice(TIN)
+    p = Piece(building=True)
+    x0, z0, x1, z1 = -w / 2, -d / 2, w / 2, d / 2
+    wide, tall = 3.0, 3.2
+    for axis, at, a, b, out in ((0, z1 - WALL / 2, x0, x1, (0, 1)), (0, z0 + WALL / 2, x0, x1, (0, -1)),
+                                (2, x0 + WALL / 2, z0 + WALL, z1 - WALL, (-1, 0)),
+                                (2, x1 - WALL / 2, z0 + WALL, z1 - WALL, (1, 0))):
+        many = 2 if b - a > 20 else 1
+        openings = []
+        for k in range(many):
+            c = a + (b - a) * (k + 1) / (many + 1)
+            openings.append((c - wide / 2, c + wide / 2, 0, tall))
+            p.doors.append((c, at, *out) if axis == 0 else (at, c, *out))
+        _wall(p, axis, at, a, b, openings, high, skin)
+    for k in range(1, int(w // 8)):                          # columns down the middle
+        x = x0 + k * w / int(w // 8)
+        p.box(x - 0.2, -0.2, x + 0.2, 0.2, 0, high, STEEL)
+    ox, oz = x0 + 7.0, z0 + 5.0                             # the office
+    _wall(p, 0, oz, x0 + WALL, ox, [(x0 + 3.0, x0 + 4.4, 0, DOOR)], TALL, PLASTER[0])
+    _wall(p, 2, ox, z0 + WALL, oz, [(z0 + 1.6, z0 + 3.4, SILL, HEAD)], TALL, PLASTER[0])
+    p.doors.append((x0 + 3.7, oz, 0, 1))
+    for level, kind_, y, inset in ((1, 'solid', 0.04, WALL), (1, 'inner', 0.02, 0.9)):
+        q = [(x0 + inset, y, z0 + inset), (x1 - inset, y, z0 + inset), (x1 - inset, y, z1 - inset),
+             (x0 + inset, y, z1 - inset)]
+        p.mesh(PLASTER[0], level, kind_).poly(q, [(v[0] / 2.5, v[2] / 2.5) for v in q], (0, 1, 0))
+    _roof(p, x0, z0, x1, z1, high, 2.0, rng.choice(ROOFS), skin, 'gable')
+    p.footprint = (x0, z0, x1, z1)
+    return p
+
+
+def rack(rng, length=8.0, high=3.0):
+    """Loaded pallet racking along x: full cover."""
+    p = Piece()
+    x0, x1 = -length / 2, length / 2
+    for x in np.arange(x0, x1 + 0.01, length / max(1, round(length / 2.7))):
+        for z in (-0.55, 0.55):
+            p.box(x - 0.05, z - 0.05, x + 0.05, z + 0.05, 0, high, STEEL, solid=False)
+    for y in (0.0, 1.05, 2.1):
+        x = x0 + 0.1
+        while x < x1 - 0.7:
+            wide = min(rng.uniform(0.8, 1.3), x1 - 0.1 - x)
+            p.box(x, -0.5, x + wide, 0.5, y, min(y + rng.uniform(0.85, 1.0), high), CRATE, scale=(1.0, 1.0),
+                  solid=False)
+            x += wide + 0.05
+    p.block(x0, -0.6, x1, 0.6, 0, high)
+    return p
+
+
+def crate_row(rng, length=3.0):
+    """Waist-high crates along x: half cover."""
+    p = Piece()
+    x = -length / 2
+    while x < length / 2 - 0.3:
+        wide = min(rng.uniform(0.9, 1.2), length / 2 - x)
+        p.box(x, -0.45, x + wide, 0.45, 0, HALF, CRATE, scale=(1.1, 1.1), solid=False)
+        x += wide
+    p.block(-length / 2, -0.45, length / 2, 0.45, 0, HALF)
+    return p
+
+
+def barrier(rng, length=4.0):
+    """A concrete road barrier along x: half cover."""
+    p = Piece()
+    p.box(-length / 2, -0.3, length / 2, 0.3, 0, 0.35, PLASTER[0], solid=False)
+    p.box(-length / 2 + 0.05, -0.18, length / 2 - 0.05, 0.18, 0.35, HALF, PLASTER[0], solid=False)
+    p.block(-length / 2, -0.3, length / 2, 0.3, 0, HALF)
+    return p
+
+
+def stack(rng, high=2, wide=1):
+    """Shipping containers, long side along z, `wide` side by side and up to `high` on top of each other."""
+    p = Piece()
+    for i in range(wide):
+        x = (i - (wide - 1) / 2) * 2.45
+        tiers = high if i == 0 else rng.randint(1, high)
+        for k in range(tiers):
+            p.box(x - 1.2, -3.0, x + 1.2, 3.0, k * 2.55, k * 2.55 + 2.5, rng.choice(CONTAINERS),
+                  scale=(6.0, 5.0), solid=False)
+        p.block(x - 1.2, -3.0, x + 1.2, 3.0, 0, tiers * 2.55)
+    return p
+
+
+def open_box(rng):
+    """A container with both end doors off: walk through it along z."""
+    p = Piece()
+    skin = rng.choice(CONTAINERS)
+    for x in (-1.2, 1.08):
+        p.box(x, -3.0, x + 0.12, 3.0, 0, 2.5, skin, scale=(6.0, 5.0))
+    p.box(-1.2, -3.0, 1.2, 3.0, 2.5, 2.6, skin, scale=(6.0, 5.0), solid=False, bottom=True)
+    return p
+
+
+def gantry(rng, span=16.0, high=14.0):
+    """A dockside gantry crane straddling x: only its four legs stop anything."""
+    p = Piece()
+    paint = rng.choice(TIN)
+    for x in (-span / 2, span / 2):
+        for z in (-4.0, 4.0):
+            p.box(x - 0.45, z - 0.45, x + 0.45, z + 0.45, 0, high, paint)
+        p.box(x - 0.45, -4.0, x + 0.45, 4.0, high, high + 0.9, paint, solid=False, bottom=True)
+        p.box(x - 0.9, -5.0, x + 0.9, 5.0, 0, HALF, STEEL)                     # the wheel beam: half cover
+    for z in (-2.0, 2.0):
+        p.box(-span / 2 - 3, z - 0.35, span / 2 + 3, z + 0.35, high + 0.9, high + 1.8, paint, solid=False,
+              bottom=True)
+    p.box(-1.5, -2.5, 1.5, 2.5, high - 0.6, high + 0.9, STEEL, solid=False, bottom=True)
+    return p
+
+
+def ship(rng, length=70.0, beam=13.0):
+    """A moored freighter along z, scenery: high hull sides, a deck cargo and a bridge at the stern."""
+    p = Piece()
+    hull, house_skin = 'wall_metal@flat_005n', PLASTER[0]
+    half, side = length / 2, beam / 2
+    p.box(-side, -half, side, half - 10, 0, 5.0, hull, scale=(6.0, 5.0))
+    for k in range(3):                                                        # the tapering bow
+        narrow = side * (0.75 - 0.25 * k)
+        p.box(-narrow, half - 10 + 3.3 * k, narrow, half - 6.7 + 3.3 * k, 0, 5.0 + 0.4 * k, hull, scale=(6.0, 5.0))
+    p.box(-side + 1, -half + 2, side - 1, -half + 12, 5.0, 11.0, house_skin)
+    p.box(-1.0, -half + 3, 1.0, -half + 5, 11.0, 15.0, TIN[0], solid=False)
+    z = -half + 16
+    while z < half - 16:
+        for x in (-3.7, -1.23, 1.23, 3.7):
+            for k in range(rng.randint(0, 2)):
+                p.box(x - 1.2, z, x + 1.2, z + 6.0, 5.0 + k * 2.55, 7.5 + k * 2.55, rng.choice(CONTAINERS),
+                      scale=(6.0, 5.0), solid=False)
+        z += 6.4
+    return p
+
+
+def forklift(rng):
+    p = Piece()
+    paint = rng.choice(TIN)
+    _slab(p, [(-1.2, 0.35), (0.6, 0.35), (0.6, 1.2), (-1.2, 1.35)], 0.65, paint)
+    for x in (-0.6, 0.52):
+        for z in (-0.5, 0.55):
+            p.box(x, z, x + 0.08, z + 0.08, 1.2, 2.2, STEEL, solid=False)
+    p.box(-0.65, -0.55, 0.65, 0.65, 2.2, 2.3, paint, solid=False, bottom=True)
+    for x in (-0.45, 0.35):
+        p.box(x, 0.75, x + 0.1, 0.87, 0, 2.6, STEEL, solid=False)
+        p.box(x, 0.87, x + 0.1, 1.9, 0.1, 0.18, STEEL, solid=False)
+    for x in (-0.68, 0.68):
+        for z in (-0.8, 0.3):
+            _wheel(p, x, z, 0.35, 0.25)
+    p.block(-0.75, -1.25, 0.75, 0.9, 0, 1.35)
+    return p
+
+
+# --- stairs and catwalks.  Each records its walking surface in p.decks; the guard panels are half cover ------
+RISE, GOING = 0.2, 0.3              # one step
+DECK = 4.0                          # one storey of catwalk
+
+
+# The game takes a surface's material from its texture's name (INI/PHYSMATERIALS): metal stops far more than wood.
+PANELS = {'steel': TIN[0], 'wood': PLANKS[0]}
+
+
+def _guard(p, a, b, panel='steel'):
+    """A guard rail from a to b (points on the walking surface): a solid panel to crouch behind and a top rail.
+    panel 'steel' for cover that stops rifle fire, 'wood' for cover that can be shot through."""
+    lift = lambda q, h: (q[0], q[1] + h, q[2])
+    flat = [lift(a, 0.05), lift(b, 0.05), lift(b, 0.95), lift(a, 0.95)]
+    side = (b[2] - a[2], 0.0, a[0] - b[0])
+    long, wide = math.dist(a, b) / 2.5, math.hypot(side[0], side[2])
+    for sign in (1, -1):                                        # two faces a little apart: it has a thickness
+        dx, dz = sign * side[0] / wide * 0.02, sign * side[2] / wide * 0.02
+        p.mesh(PANELS[panel], 1).poly([(q[0] + dx, q[1], q[2] + dz) for q in flat],
+                                      [(0, 0.4), (long, 0.4), (long, 0), (0, 0)], (sign * side[0], 0.0, sign * side[2]))
+    p.tube([lift(a, HALF), lift(b, HALF)], [0.04, 0.04], STEEL, sides=5)
+    posts = max(1, round(math.dist(a, b) / 2.0))
+    for i in range(posts + 1):
+        q = [a[k] + (b[k] - a[k]) * i / posts for k in range(3)]
+        p.tube([tuple(q), lift(q, HALF)], [0.035, 0.035], STEEL, sides=5)
+
+
+def stairs(rng, rise=DECK, width=1.6, rails=True, panel='steel'):
+    """A steel flight climbing towards +z from the ground at z = 0."""
+    p = Piece()
+    steps = max(1, round(rise / RISE))
+    up, run, half = rise / steps, steps * GOING, width / 2
+    for i in range(steps):
+        y = (i + 1) * up
+        # each step reaches down to the one below, so there is no gap for a click or a bullet to slip through
+        p.box(-half, i * GOING, half, (i + 1) * GOING, y - up, y, STEEL, solid=False, bottom=True)
+    for x in (-half - 0.04, half + 0.04):
+        p.tube([(x, 0.0, 0.0), (x, rise, run)], [0.09, 0.09], STEEL, sides=6)          # stringers
+        if rails:
+            _guard(p, (x, 0.0, 0.0), (x, rise, run), panel)
+    p.decks.append(((0.0, 0.0, 0.0), (0.0, rise, run), width))
+    return p
+
+
+def catwalk(rng, length=12.0, width=2.0, high=DECK, rails=('left', 'right'), gap=None, panel='steel',
+            left_gap=None):
+    """A raised walkway along x on steel posts.  gap: (x0, x1) left out of the right-hand (+z) rail, and left_gap
+    out of the left-hand one: where stairs or another catwalk join."""
+    p = Piece()
+    x0, x1, half = -length / 2, length / 2, width / 2
+    p.box(x0, -half, x1, half, high - 0.12, high, STEEL, solid=False, bottom=True)
+    bays = max(1, round(length / 4.0))
+    for i in range(bays + 1):
+        x = x0 + 0.15 + (length - 0.3) * i / bays
+        for z in (-half + 0.12, half - 0.12):
+            p.box(x - 0.09, z - 0.09, x + 0.09, z + 0.09, 0, high - 0.12, STEEL, scale=(0.6, 2.5))
+        p.tube([(x, high - 0.9, -half + 0.12), (x, high - 0.15, half - 0.12)], [0.05, 0.05], STEEL, sides=5)
+    for side, z, opening in (('left', -half, left_gap), ('right', half, gap)):
+        if side not in rails:
+            continue
+        for a, b in [(x0, x1)] if opening is None else [(x0, opening[0]), (opening[1], x1)]:
+            if b - a > 0.3:
+                _guard(p, (a, high, z), (b, high, z), panel)
+    p.decks.append(((x0, high, 0.0), (x1, high, 0.0), width))
+    return p
+
+
+def catwalk_stairs(rng, length=12.0, width=2.0, high=DECK, panel='steel'):
+    """A catwalk with its own flight: a landing at one end, stairs running down beside it."""
+    p = Piece()
+    half, flight = length / 2, 1.6
+    walk = catwalk(rng, length, width, high, gap=(-half + 0.2, -half + 0.2 + flight), panel=panel)
+    run = max(1, round(high / RISE)) * GOING
+    z0 = width / 2
+    land = -half + 0.2 + flight / 2
+    steps = stairs(rng, high, flight, panel=panel).place(land, 0.0, z0 + run + 0.05, math.pi)
+    for part in (walk, steps):
+        for key, mesh in part.meshes.items():
+            m = p.mesh(*key)
+            base = len(m.verts)
+            m.verts += mesh.verts
+            m.uvs += mesh.uvs
+            m.faces += [tuple(i + base for i in f) for f in mesh.faces]
+        p.solids += part.solids
+        p.decks += part.decks
+    return p
+
+
+def _tiles(a, b, size):
+    """(from, to) pieces of a..b no longer than size."""
+    many = max(1, math.ceil((b - a) / size - 1e-6))
+    return [(a + (b - a) * i / many, a + (b - a) * (i + 1) / many) for i in range(many)]
+
+
+def hall(rng, w=340.0, d=340.0, high=23.0, wide=10.0, tall=6.0, every=68.0, skin=None, upper=None):
+    """An enormous steel assembly hall: one room, doors in all four walls, columns along the sides, roof trusses
+    and strips of open skylight.  The floor, the lower 7 m and the columns are level 1; all above is level 2, which
+    the game hides when a fighter inside is selected."""
+    skin, upper = skin or textures.CONCRETE, upper or textures.SHEET
+    floor, low = PLASTER[0], 7.0
+    p = Piece(building=True)
+    x0, z0, x1, z1 = -w / 2, -d / 2, w / 2, d / 2
+
+    def flat(a0, a1, b0, b1, y, texture, level, kind='solid', up=1, scale=4.0):
+        q = [(a0, y, b0), (a1, y, b0), (a1, y, b1), (a0, y, b1)]
+        p.mesh(texture, level, kind).poly(q, [(v[0] / scale, v[2] / scale) for v in q], (0, up, 0))
+
+    for a0, a1 in _tiles(x0, x1, 12.0):
+        for b0, b1 in _tiles(z0, z1, 12.0):
+            flat(a0 + (WALL if a0 == x0 else 0), a1 - (WALL if a1 == x1 else 0),
+                 b0 + (WALL if b0 == z0 else 0), b1 - (WALL if b1 == z1 else 0), 0.04, floor, 1)
+            flat(a0 + (0.9 if a0 == x0 else 0), a1 - (0.9 if a1 == x1 else 0),
+                 b0 + (0.9 if b0 == z0 else 0), b1 - (0.9 if b1 == z1 else 0), 0.02, floor, 1, 'inner')
+    # walls: the lower part stops people and has the doors, the upper part is only seen
+    for axis, at, a, b, out in ((0, z1 - WALL / 2, x0, x1, (0, 1)), (0, z0 + WALL / 2, x0, x1, (0, -1)),
+                                (2, x0 + WALL / 2, z0 + WALL, z1 - WALL, (-1, 0)),
+                                (2, x1 - WALL / 2, z0 + WALL, z1 - WALL, (1, 0))):
+        many = max(1, int((b - a) // every))
+        centres = [a + (b - a) * (k + 1) / (many + 1) for k in range(many)]
+        for c in centres:
+            p.doors.append((c, at, *out) if axis == 0 else (at, c, *out))
+        for s0, s1 in _tiles(a, b, 12.0):
+            openings = [(max(s0, c - wide / 2), min(s1, c + wide / 2), 0, tall)
+                        for c in centres if c - wide / 2 < s1 and s0 < c + wide / 2]
+            _wall(p, axis, at, s0, s1, openings, low, skin)
+            q0, q1 = (at - WALL / 2, at + WALL / 2)
+            box = (s0, q0, s1, q1) if axis == 0 else (q0, s0, q1, s1)
+            y = low
+            for top in [low + (high - low) * (i + 1) / 2 for i in range(2)]:
+                p.box(*box, y, top, upper, level=2, solid=False)
+                y = top
+    # two rows of columns down each of the west and east sides, and the roof beams they carry
+    for side in (-1, 1):
+        for inset in (16.0, 40.0):
+            x = side * (w / 2 - inset)
+            z = z0 + 20.0
+            while z < z1 - 10:
+                p.box(x - 0.45, z - 0.45, x + 0.45, z + 0.45, 0, low, STEEL)
+                p.box(x - 0.45, z - 0.45, x + 0.45, z + 0.45, low, high, STEEL, level=2, solid=False)
+                z += 20.0
+    z = z0 + 20.0
+    while z < z1 - 10:
+        for a0, a1 in _tiles(x0 + WALL, x1 - WALL, 17.0):
+            for y in (high - 2.4, high - 0.3):
+                p.box(a0, z - 0.2, a1, z + 0.2, y - 0.25, y, STEEL, level=2, solid=False, bottom=True)
+            p.tube([(a0, high - 2.4, z), ((a0 + a1) / 2, high - 0.5, z), (a1, high - 2.4, z)], [0.12] * 3, STEEL,
+                   sides=4, level=2, cap=False)
+        z += 20.0
+    # roof sheets, one strip in five left open to the sky
+    roof = rng.choice(ROOFS)
+    for i, (a0, a1) in enumerate(_tiles(x0, x1, 14.0)):
+        if i % 5 == 2:
+            continue
+        for b0, b1 in _tiles(z0, z1, 20.0):
+            flat(a0, a1, b0, b1, high, roof, 2, scale=2.5)
+            flat(a0, a1, b0, b1, high - 0.05, roof, 2, up=-1, scale=2.5)
+    p.footprint = (x0, z0, x1, z1)
+    p.hollow = True
+    return p
+
+
+def perch(rng, many=2, panel=None):
+    """Containers side by side along x with a flight up the west end: high ground, with a waist-high screen on one
+    side only and open to the other."""
+    p = Piece()
+    wide, high = many * 2.45, 2.55
+    x0 = -wide / 2
+    for i in range(many):
+        x = x0 + i * 2.45
+        p.box(x + 0.02, -3.0, x + 2.43, 3.0, 0, high - 0.05, rng.choice(CONTAINERS), scale=(6.0, 5.0), solid=False)
+    p.block(x0, -3.0, -x0, 3.0, 0, high - 0.05)
+    run = max(1, round(high / RISE)) * GOING
+    steps = stairs(rng, high, 1.6, panel='steel').place(x0 - run, 0.0, 0.0, math.pi / 2)
+    for key, mesh in steps.meshes.items():
+        m = p.mesh(*key)
+        base = len(m.verts)
+        m.verts += mesh.verts
+        m.uvs += mesh.uvs
+        m.faces += [tuple(i + base for i in f) for f in mesh.faces]
+    p.solids += steps.solids
+    p.decks += steps.decks
+    p.decks.append(((x0, high, 0.0), (-x0, high, 0.0), 5.0))
+    _guard(p, (x0, high, 2.9), (-x0, high, 2.9), panel or rng.choice(('steel', 'wood')))
+    return p
+
+
 # --- what layout files can name ------------------------------------------------------------------------
 CATALOGUE = {
+    'climbing': [stairs, catwalk, catwalk_stairs, perch],
+    'docks': [hall, warehouse, rack, crate_row, barrier, stack, open_box, gantry, ship, forklift],
     'buildings': [shack, house, block_house, longhouse],
     'structures': [stall, watchtower, well, container],
     'walls': [plank_fence, tin_fence, stone_wall, sandbags, ruin_wall],

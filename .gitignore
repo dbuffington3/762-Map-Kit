@@ -11,3 +11,6 @@ decomp*/
 
 # the ready-made example is committed on purpose
 !examples/**
+
+# your own folders (see mapkit.example.ini)
+mapkit.ini

@@ -81,10 +81,25 @@ class Installed:
         with open(self.path, 'w', encoding='utf-8') as f:
             json.dump(self.record, f, indent=1)
 
+    def others(self):
+        """Files (lower case) that other maps' records also hold: textures two ported maps share."""
+        held = set()
+        for path in glob.glob(os.path.join(glob.escape(self.game), 'mapkit_*.json')):
+            if os.path.normcase(path) == os.path.normcase(self.path):
+                continue
+            with open(path, encoding='utf-8') as f:
+                record = json.load(f)
+            if isinstance(record, dict):
+                held.update(k.lower() for k in record if '/' in k)
+        return held
+
     def add(self, files):
         """files: {path inside the game folder: bytes}"""
+        held = self.others()
         blocked = [rel for rel in files if os.path.exists(os.path.join(self.game, rel))
-                   and self.record.get(rel) != digest(os.path.join(self.game, rel))]
+                   and self.record.get(rel) != digest(os.path.join(self.game, rel))
+                   and not (rel.lower() in held and digest(os.path.join(self.game, rel))
+                            == hashlib.md5(files[rel]).hexdigest())]
         if blocked:
             raise SystemExit('these exist and were not put there by the kit (or changed since); nothing was changed:\n  '
                              + '\n  '.join(blocked))
@@ -96,8 +111,10 @@ class Installed:
                 f.write(data)
 
     def remove(self):
-        kept = {}
+        kept, held = {}, self.others()
         for rel, known in self.record.items():
+            if rel.lower() in held:
+                continue
             path = os.path.join(self.game, rel)
             if os.path.exists(path):
                 if digest(path) == known:
@@ -165,8 +182,8 @@ def read(path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('layout')
-    ap.add_argument('--game', required=True)
-    ap.add_argument('--work', required=True)
+    ap.add_argument('--game', help='default: see kit/settings.py')
+    ap.add_argument('--work', help='default: see kit/settings.py')
     ap.add_argument('--view', action='store_true')
     ap.add_argument('--install', action='store_true', help='copy the level and its textures into the game')
     ap.add_argument('--remove', action='store_true', help='take this level out of the game again')
@@ -175,6 +192,8 @@ def main():
     ap.add_argument('--mesh', help='build from this .glb (and its .mesh.json) instead of the layout\'s own geometry')
     ap.add_argument('--save-mesh', action='store_true', help='copy the geometry to meshes\\<name>.glb for editing')
     args = ap.parse_args()
+    import settings
+    args.game = settings.need(args.game, 'game')
     with open(args.layout, encoding='utf-8') as f:
         layout = json.load(f)
     name = layout['name']
@@ -184,6 +203,10 @@ def main():
         installed.remove()
         print('removed', name)
         return
+    if not shutil.which('pwsh'):
+        raise SystemExit('PowerShell 7 (pwsh) is needed and was not found; Windows PowerShell 5 is not enough. '
+                         'Install it with: winget install Microsoft.PowerShell   then open a new terminal.')
+    args.work = settings.need(args.work, 'work')
     if ' ' in os.path.abspath(args.work):
         raise SystemExit('the level compiler cannot take paths with spaces: choose another --work')
     work = os.path.abspath(args.work)
@@ -203,7 +226,7 @@ def main():
     print('light map layout');    run([sys.executable, os.path.join(HERE, 'lightmap.py'), src])
     print('compile')
     run(['pwsh', '-NoProfile', '-File', os.path.join(SCRIPTS, 'compile_level.ps1'), '-Game', args.game,
-         '-Source', src, '-Out', out, '-TimeoutSeconds', '900'], show=['rror'])     # large maps are slow
+         '-Source', src, '-Out', out, '-TimeoutSeconds', '5400'], show=['rror'])     # large maps are slow
     print('bake')
     run([blender(), '--background', '--factory-startup', '--python', os.path.join(HERE, 'bake.py'), '--', src, out],
         show=['baked', 'Error'])
