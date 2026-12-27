@@ -230,7 +230,8 @@ def thin(points, links, world, half, doors, seed=1):
 
     chosen = sorted(near)
     new = {old: k for k, old in enumerate(chosen)}
+    reached = walk.reachable(near, start)           # once: inside the count it ran again for every point
     print('thinned: %d walking points from %d, %.0f links each, %d gaps bridged, %d still cut off'
           % (len(chosen), len(points), sum(map(len, near.values())) / len(chosen), bridged,
-             len({k for k in near if k in whole and k not in walk.reachable({a: near[a] for a in near}, start)})))
+             sum(k in whole and k not in reached for k in near)))
     return [points[k] for k in chosen], [sorted(new[j] for j in near[k]) for k in chosen]
