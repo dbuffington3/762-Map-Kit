@@ -147,7 +147,7 @@
    "yaw": 0
   },
   {
-   "asset": "truck",
+   "asset": "ural_tent",
    "at": [
     6,
     -6
@@ -155,7 +155,7 @@
    "yaw": 15
   },
   {
-   "asset": "truck",
+   "asset": "ural_open",
    "at": [
     -10,
     -6

@@ -275,6 +275,11 @@ What the code expects:
 - Entry points, fighter positions and patrols still come from the layout (or its `.places` file).
 - The minimap and the painted roads still follow the layout, not your edit.
 
+## Convert a Brigade E5 map (experimental)
+
+If you own Brigade E5, the kit can read one of its maps into 7.62 for your own use. Early work, with known
+faults: see "Converting a Brigade E5 map" in [docs/KIT.md](docs/KIT.md).
+
 ## Remove maps
 
 With the game closed. This deletes the level and sector files the kit installed for each map; files changed
@@ -342,5 +347,5 @@ Related: [762-Quest-Editor](https://github.com/dbuffington3/762-Quest-Editor),
 
 You need your own copy of the game; nothing here runs without it. The one exception to "no game files" is the
 ready-made village in `examples/river-village/game`, which includes the quest module and a character file built
-on the game's own. The screenshots in `docs/images` show game artwork, which belongs to its owners.
+on the game's own. The pictures in `docs/images` and `docs/plans` show game artwork, which belongs to its owners.
 Licence: GPL v3 (see [LICENSE](LICENSE) and [NOTICES.md](NOTICES.md)).

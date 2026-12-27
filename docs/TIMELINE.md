@@ -15,9 +15,22 @@ The current state is in the [README](../README.md).
   box, `docs/FORMATS.md`). Confirmed on `mk_ravine`; the other maps were rebuilt with it and have not been tried.
 - Boundary hills: the tree and leaf cards are off by default (`forest` brings them back) and the hills are one
   surface blending grass, rock and undergrowth. Not yet seen in the game.
+- The game's own vehicles (Ural, Willys, Ford, UAZ, BTR, Hilux, Hummer, Huey) can be placed, and replaced the
+  kit's trucks in the layouts. Not yet seen in the game.
 - Agent guide with sample prompts (`docs/AGENT-MAPS.md`).
 - Editable geometry: `make_map.py --save-mesh` writes `meshes\<name>.glb` and `<name>.mesh.json` for Blender,
   `--mesh` builds from an edited one (`kit/meshfile.py`). Tried through Blender, not yet loaded in the game.
+
+**Converting Brigade E5 maps (experimental)**
+
+- `kit/e5port.py`, `scripts/e5pack.py` and `scripts/lha.py` read a map out of an installed copy of E5. One map
+  converted, installed and opened in the level viewer. Striped patches on some ground, and not yet played:
+  see "Converting a Brigade E5 map" in `KIT.md`.
+- The light bake no longer lets flat ground overlays cast shadows.
+
+**Dead Drop**
+
+- A new original battle map, `layouts/mk_deaddrop.json`: see "Dead Drop" in `KIT.md`. Not yet played.
 
 ## 2026-12-26
 

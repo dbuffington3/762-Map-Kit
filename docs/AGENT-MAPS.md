@@ -61,7 +61,11 @@ degrees, 0 facing north.
 The assets: `shack house block_house longhouse stall watchtower well container plank_fence tin_fence stone_wall
 sandbags ruin_wall ruin column logstack stump boulder rock_cluster pebbles jungle_tree palm banana bush grass_tuft
 log crates drums tyres pallets table woodpile washing campfire pickup truck`.
-`python kit/preview.py` draws a sheet of them. Then rebuild with `make_map.py --install`.
+
+The game's own vehicles, read from your copy when the map is built: `ural ural_tent ural_open willys ford uaz btr
+btr40 hilux hummer huey`.  Prefer these to the kit's `pickup` and `truck`.
+
+`python kit/preview.py` draws a sheet of the kit's assets. Then rebuild with `make_map.py --install`.
 
 The sector editor moves fighters, entry and exit points and patrol routes, not scenery ([EDITOR.md](EDITOR.md)).
 Reshaping geometry in Blender is described in the [README](../README.md); no level built that way has been loaded

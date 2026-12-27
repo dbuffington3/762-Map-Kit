@@ -22,6 +22,64 @@ The assets are original shapes. Their textures are the game's own, referenced by
 the only files built on the game's own are in the ready-made example,
 `examples/river-village`. [STYLE.md](STYLE.md) records what the shipped maps measure like.
 
+## The game's own vehicles
+
+`ural`, `ural_tent`, `ural_open`, `willys`, `ford`, `uaz`, `btr`, `btr40`, `hilux`, `hummer` and `huey` can be
+placed like any asset.  `kit/gamevehicles.py` reads each from `Data\HardLife.zip` when the map is built, so no
+model is kept in the kit.  `make_map.py` takes the game folder from `--game`; when running `build.py` by itself
+set `MAPKIT_GAME` if the game is not in the default Steam folder.  A built level holds a copy of the model: share
+it only with people who own the game.  They are scenery: they cannot be driven, and whether shooting one damages
+it has not been tried (it is not the game's destructible object).
+
+`--save-mesh` copies these models into the `.glb` along with everything else, so do not commit or share a saved
+mesh of a map that has them. The saved `meshes/mk_ravine.glb` in this repository was made before Ravine Road
+got its vehicles and new ground, so building from it gives the older map.
+
+## Converting a Brigade E5 map (experimental)
+
+`kit/e5port.py` reads one map out of your own installed copy of Brigade E5 and writes it as level source for
+the kit, so it compiles and installs like any other map. Nothing from E5 is in this repository, and a converted
+map is for your own game: do not share the built files or commit them.
+
+A layout names the E5 pack:
+
+```json
+{"name": "e5_smugoutpost", "title": "Smugglers outpost (E5)", "e5": "A6_SmugOutPost",
+ "game": {"id": "E5SmugOutpost", "battle": true}}
+```
+
+Then `python kit/make_map.py layouts/e5_smugoutpost.json --game <game> --install`, and `kit/quest.py` with every
+installed layout, as for any battle map. E5 is looked for in the Steam folder next to the game's; set
+`MAPKIT_E5` to its folder if it is elsewhere. The packs are the files in E5's `Media.pack` folder.
+
+What carries over: meshes and their places, textures (those 7.62 does not have are copied into the game's
+`Data\Media`), walking points and links, lamps, and building numbers. Battle positions and exits are chosen by
+the converter. What does not: door portals, switches, animations, people and quests.
+
+State of the one map converted so far (`A6_SmugOutPost`): it compiles, lights, installs and opens in the level
+viewer (`scripts/view_level.ps1`). Known faults and untested points:
+
+- Some large ground triangles show dark stripes. Cause not found: they stay with E5's road overlays removed
+  and with sun shadows turned off. A mismatch in light-map coordinates is the unproven suspect.
+- Not yet played: walking, cover, fighting, building interiors and the camera are unchecked.
+- No other E5 map has been tried.
+
+## Dead Drop (`layouts/mk_deaddrop.json`)
+
+An original 180 m battle map: a smugglers' yard on raised ground, east of a gully where the road bridge has
+fallen. The squad starts in the west. Three ways over: under the broken span (short, overlooked), a goat path to
+the north (narrow) and a ford to the south (wide, the long way). The plan check found each one crosses on its own
+and that shutting all three cuts the far side off; all 5 buildings can be entered. It loads in the level viewer.
+It has not been played, 15 of its 803 turn points have no way in, and the compound has only been partly looked
+over in the game.
+
+## Ground colours
+
+The open ground is sandy dirt and olive jungle grass, about half each, in soft patches, with bare earth on
+roads and around buildings. `blend_textures` in a layout changes the three textures (grass, sandy dirt, brown
+soil) and `hill_textures` those of the hills around the map. A map built before this change keeps the old
+bright green until it is rebuilt.
+
 ## Terrain keys for tactical maps
 
 `layouts/mk_ravine.json` uses all of these; [plans/ravine_road_v2.png](plans/ravine_road_v2.png) is its design.

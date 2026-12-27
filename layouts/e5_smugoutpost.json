@@ -1,0 +1,6 @@
+{
+ "name": "e5_smugoutpost",
+ "title": "Smugglers outpost (E5)",
+ "e5": "A6_SmugOutPost",
+ "game": {"id": "E5SmugOutpost", "battle": true}
+}

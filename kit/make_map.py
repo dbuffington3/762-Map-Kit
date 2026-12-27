@@ -178,6 +178,7 @@ def main():
     with open(args.layout, encoding='utf-8') as f:
         layout = json.load(f)
     name = layout['name']
+    os.environ['MAPKIT_GAME'] = os.path.abspath(args.game)     # for the game's own vehicle models
     installed = Installed(args.game, name)
     if args.remove:
         installed.remove()
@@ -187,11 +188,11 @@ def main():
         raise SystemExit('the level compiler cannot take paths with spaces: choose another --work')
     work = os.path.abspath(args.work)
     src, out, pack = (os.path.join(work, d) for d in ('src', 'out', 'pack'))
-    for folder in (src, out, pack, os.path.join(work, 'media')):
+    for folder in (src, out, pack, os.path.join(work, 'media'), os.path.join(work, 'textures')):
         shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(out)
     os.makedirs(pack)
-    print('build');    run([sys.executable, os.path.join(HERE, 'build.py'), args.layout, work]
+    print('build');    run([sys.executable, os.path.join(HERE, 'e5port.py' if layout.get('e5') else 'build.py'), args.layout, work]
                          + ([os.path.abspath(args.mesh)] if args.mesh else []))
     if args.save_mesh:
         folder = os.path.join(HERE, '..', 'meshes')
@@ -217,6 +218,8 @@ def main():
             files['Media.pack/' + name + suffix] = data                  # what -levelview loads
         for path in glob.glob(os.path.join(glob.escape(work), 'media', name, '*')):
             files['Data/Media/%s/%s' % (name, os.path.basename(path))] = read(path)
+        for path in glob.glob(os.path.join(glob.escape(work), 'textures', '*')):   # a ported level's own textures
+            files['Data/Media/%s' % os.path.basename(path)] = read(path)
         game = layout.get('game', {})
         pos = None if game.get('battle') else (args.sector or game.get('world'))
         if args.install and (pos or game.get('battle')):

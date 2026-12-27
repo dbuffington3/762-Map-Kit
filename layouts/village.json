@@ -62,8 +62,8 @@
     {"asset": "shack", "at": [-33, -24], "yaw": 45},
 
     {"asset": "watchtower", "at": [32, 30]},
-    {"asset": "truck", "at": [-4.5, -36], "yaw": 8},
-    {"asset": "pickup", "at": [18, 3.5], "yaw": 96},
+    {"asset": "ural", "at": [-4.5, -36], "yaw": 8},
+    {"asset": "ford", "at": [18, 3.5], "yaw": 96},
     {"asset": "container", "at": [27, 20], "yaw": 30},
 
     {"asset": "plank_fence", "at": [-18, -18], "yaw": 0},

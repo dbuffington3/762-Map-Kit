@@ -8,6 +8,7 @@ import math
 
 import numpy as np
 
+import gamevehicles
 import geom
 from geom import Piece
 
@@ -760,3 +761,4 @@ CATALOGUE = {
     'vehicles': [pickup, truck],
 }
 ASSETS = {f.__name__: f for group in CATALOGUE.values() for f in group}
+ASSETS.update({name: gamevehicles.vehicle(model) for name, model in gamevehicles.MODELS.items()})

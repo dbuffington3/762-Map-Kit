@@ -392,7 +392,7 @@
    }
   },
   {
-   "asset": "truck",
+   "asset": "ural_tent",
    "at": [
     -2.2,
     -30
@@ -400,7 +400,7 @@
    "yaw": 12
   },
   {
-   "asset": "pickup",
+   "asset": "uaz",
    "at": [
     2.2,
     27
@@ -408,7 +408,7 @@
    "yaw": 95
   },
   {
-   "asset": "pickup",
+   "asset": "willys",
    "at": [
     1.5,
     -52
@@ -416,7 +416,7 @@
    "yaw": 80
   },
   {
-   "asset": "truck",
+   "asset": "ural_open",
    "at": [
     -2.4,
     57
@@ -734,6 +734,22 @@
     21
    ],
    "yaw": -40
+  },
+  {
+   "asset": "btr",
+   "at": [
+    12,
+    58
+   ],
+   "yaw": 205
+  },
+  {
+   "asset": "huey",
+   "at": [
+    -58,
+    38
+   ],
+   "yaw": 60
   }
  ],
  "scatter": [

@@ -25,9 +25,9 @@ import walk
 # where the middle of the map sits in the game's world (the squad arrives there when the sector has no
 # entry points of its own)
 CX, GROUND, CZ = -82.0, -8.2, -98.0
-TEXTURES = {'flat': 'ground_dirt_j03', 'grass': 'ground_grass_j13', 'rock': 'ground_stone@rock002j'}
-BLEND = ['ground_grass_j13', 'ground_sand_j03', 'ground_dirt_j03']      # jungle floor, packed earth, dark soil
-HILLS = ['ground_grass_j13', 'ground_stone@rock002a', 'ground_grass_j04']   # hills: grass, rock, undergrowth
+TEXTURES = {'flat': 'ground_dirt_j03', 'grass': 'ground_grass_j04', 'rock': 'ground_stone@rock002j'}
+BLEND = ['ground_grass_j04', 'ground_sand_n01', 'ground_sand_j03']      # jungle grass, sandy dirt, brown soil
+HILLS = ['ground_grass_j04', 'ground_stone@rock002a', 'ground_grass_j02']   # hills: grass, rock, undergrowth
 
 
 def move(p):
@@ -350,7 +350,9 @@ def blend_map(layout, placed, half, ground=None, size=256):
             for x0, z0, x1, z1 in yards:
                 d = math.hypot(max(x0 - x, 0, x - x1), max(z0 - z, 0, z - z1))
                 earth = max(earth, (2.4 - d + wobble) / 1.8)
-            earth = max(0.0, min(1.0, earth))
+            # broad patches of sandy dirt through the grass, about half the open ground
+            bare = noise.at(x + 17, z + 5, 17) * 1.8 + noise.at(x - 31, z + 47, 5) * 0.9 + noise.at(x, z, 1.6) * 0.5 + 0.54
+            earth = max(0.0, min(1.0, max(earth, bare)))
             soil = max(0.0, min(1.0, noise.at(x + 90, z - 50, 9) * 3.2 - 0.35))
             for cx, cz, r in shade:
                 if abs(x - cx) < 3 and abs(z - cz) < 3:
