@@ -44,12 +44,15 @@ import urban_textures_landmarks           # noqa: F401,E402  (registers the text
 import urban_prefabs                      # noqa: E402  (may import this module again, half made: see the end)
 import assets                             # noqa: E402
 import urban_fit                          # noqa: E402
+import assets
 from geom import Piece, turn              # noqa: E402
 from urban_prefabs import (_box, _deck_area, _flat, _floor, _join, _panel, _quad, _roof_access, _shell,  # noqa: E402
                            _sign, _slab, _trim, _wall)
 from urban_props_shapes import T, ball, lathe, poly, put, sheet, tube        # noqa: E402
 
 import urban_textures_props               # noqa: F401,E402
+from urban_textures import SIGNS            # noqa: E402
+from urban_textures_art import cell_uv      # noqa: E402
 
 STOREY, THICK = 3.0, 0.2
 DOOR_W = 1.4
@@ -68,14 +71,17 @@ def _along_z(build):
 
 
 def _wheel(p, x, z, r=0.45, w=0.3, tex=None):
-    """A wheel whose axle runs along z."""
-    n = 10
+    """A wheel whose axle runs along z.  Rubber wheels are mapped as the game maps them; tex: a plain disc instead
+    (railway wheels)."""
+    if tex is None:
+        assets.wheel(p, x, r, z, r, w, 2)
+        return
+    n = 12
     rim = [(x + r * math.cos(math.tau * i / n), r + r * math.sin(math.tau * i / n)) for i in range(n)]
-    tex = tex or T('worn_black')
     for side in (-1, 1):
         zz = z + side * w / 2
         poly(p, tex, [(a, b, zz) for a, b in rim], (0, 0, side))
-        poly(p, T('rust'), [(x + (a - x) * .45, r + (b - r) * .45, zz + side * .012) for a, b in rim], (0, 0, side))
+        poly(p, T('iron'), [(x + (a - x) * .45, r + (b - r) * .45, zz + side * .012) for a, b in rim], (0, 0, side))
     for i in range(n):
         (a0, b0), (a1, b1) = rim[i], rim[(i + 1) % n]
         poly(p, tex, [(a0, b0, z - w / 2), (a1, b1, z - w / 2), (a1, b1, z + w / 2), (a0, b0, z + w / 2)],
@@ -204,8 +210,15 @@ def _big_shell(p, w, d, doors, high, skin, width, head, scale=(3.0, 3.0)):
 def _stacked_goods(p, rng, x, z, high):
     """A heap of crates and drums: something to fight from inside a big shed."""
     w, d = rng.uniform(1.6, 2.6), rng.uniform(1.0, 1.6)
-    tex = T(rng.choice(('wood_bare', 'goods', 'wood_dark')))
-    _box(p, x - w / 2, z - d / 2, x + w / 2, z + d / 2, 0, high, tex, scale=(1.2, 1.2))
+    import urban_props_alley                               # one picture to a crate face, not planks cut at random
+    nx, ny, nz = max(1, round(w / 1.0)), max(1, round(high / 1.0)), max(1, round(d / 1.0))
+    cw, ch, cd = w / nx, high / ny, d / nz
+    for i in range(nx):
+        for j in range(ny):
+            for k in range(nz):
+                urban_props_alley._crate_faces(p, x - w / 2 + (i + .5) * cw, j * ch, z - d / 2 + (k + .5) * cd,
+                                               cw - .02, ch - .01, cd - .02, rng.choice(('crate', 'crate_stencil')))
+    p.block(x - w / 2, z - d / 2, x + w / 2, z + d / 2, 0, high)
 
 
 def _result(asset, yaw, **options):
@@ -248,20 +261,35 @@ def wagon(rng, length=12.0, width=3.0, kind=None):
     for s in (-1, 1):                                                       # couplers and buffers
         _trim(p, s * h - .05, -.12, s * (h + .25) + .05, .12, .8, 1.0, T('rust'))
     if kind == 'box':
-        skin = T(rng.choice(('worn_brown', 'worn_red', 'worn_green', 'worn_olive')))
-        _box(p, -h, -w + .1, h, w - .1, .95, 3.5, skin, scale=(3, 3))
-        for x in (-h, -h / 2, -1.45, 1.45, h / 2, h - .12):
+        # walls in the game's own container picture: ribbed steel with the same grime as its real wagon-sized boxes
+        side = rng.choice(assets.CONTAINERS)
+        for s in (-1, 1):
+            z = s * (w - .1)
+            for a, b in ((-h, 0.0), (0.0, h)):
+                left, right = (1, 0) if s > 0 else (0, 1)
+                poly(p, side, [(a, .95, z), (b, .95, z), (b, 3.5, z), (a, 3.5, z)], (0, 0, s),
+                     [(left, .492), (right, .492), (right, .008), (left, .008)], kind='solid')
+        for x, s in ((-h, -1), (h, 1)):
+            left, right = (.496, .004) if s < 0 else (.004, .496)
+            poly(p, side, [(x, .95, -w + .1), (x, .95, w - .1), (x, 3.5, w - .1), (x, 3.5, -w + .1)], (s, 0, 0),
+                 [(left, .995), (right, .995), (right, .508), (left, .508)], kind='solid')
+        for x in (-h - .02, -.05, h - .1):
             for s in (-1, 1):
                 _trim(p, x, s * (w - .1) - .05, x + .12, s * (w - .1) + .05, .95, 3.5, T('rust'))
         for s in (-1, 1):
             z = s * (w - .02)
-            _trim(p, -1.3, z - .04, 1.3, z + .04, 1.05, 3.25, T('worn_brown'))
+            poly(p, side, [(-1.3, 1.05, z + s * .04), (1.3, 1.05, z + s * .04), (1.3, 3.25, z + s * .04),
+                           (-1.3, 3.25, z + s * .04)], (0, 0, s), [(.996, .99), (.504, .99), (.504, .508), (.996, .508)] if s > 0 else
+                 [(.504, .99), (.996, .99), (.996, .508), (.504, .508)])
             _bar(p, T('rust'), (-2.6, 3.34, z), (2.6, 3.34, z), .05)
         ring = [(-w, 3.45), (-w * .6, 3.75), (0, 3.85), (w * .6, 3.75), (w, 3.45)]
         for (a, ya), (b, yb) in zip(ring, ring[1:]):
-            sheet(p, T('corrugated_rust'), [(-h - .06, ya, a), (h + .06, ya, a), (h + .06, yb, b), (-h - .06, yb, b)])
+            poly(p, side, [(-h - .06, ya, a), (h + .06, ya, a), (h + .06, yb, b), (-h - .06, yb, b)], (0, 1, (a + b) / 2),
+                 [(0, .48), (1, .48), (1, .3), (0, .3)])
         for x in (-h - .02, h + .02):
-            sheet(p, skin, [(x, y, z) for z, y in ring])
+            poly(p, side, [(x, y, z) for z, y in ring], (x, 0, 0),
+                 [(.25 + z * math.copysign(1, x) / 13.0, .75 - (y - 3.45) / 13.0) for z, y in ring])
+            _bar(p, T('rust'), (x, 1.0, -.5), (x, 3.3, -.5), .03)
     elif kind == 'flat':
         _box(p, -h, -w + .1, h, w - .1, .55, 1.15, T('rust'), top=T('wood_dark'), scale=(3, 2))
         x = -h + .4
@@ -633,7 +661,11 @@ def shed(rng, w=4.0, d=3.0, kind=None):
     if h - abs(dx) > 1.5 or w >= 4:
         _panel(p, (0, 1), dx + (1.15 if dx < 0 else -1.15), dd, 1.15, 1.75, .7, T('glass'))
     if rng.random() < .5:
-        _panel(p, (-1, 0), -h, rng.uniform(-.4, .4), .3, 1.7, 1.3, T('posters' if rng.random() < .5 else 'rust'))
+        z, paper = rng.uniform(-.4, .4), rng.random() < .5
+        if paper:
+            _panel(p, (-1, 0), -h, z, .3, 1.6, 1.3, T('bills'), cell_uv('bills', rng.randrange(4)), kind='decal')
+        else:
+            _panel(p, (-1, 0), -h, z, .3, 1.7, 1.3, T('rust'))
     if kind == 'brick' or rng.random() < .25:
         x = rng.uniform(-h * .4, h * .4)
         lathe(p, T(rng.choice(('worn_black', 'worn_blue'))), [(.5, hi), (.55, hi + .85), (.2, hi + 1.0)], x, -dd * .4, 10)
@@ -644,52 +676,148 @@ def shed(rng, w=4.0, d=3.0, kind=None):
     return p
 
 
-def bus(rng, length=10.5, width=2.7, state=None):
-    """A country bus along x, nose towards +x: full cover.  state: 'ok', 'wreck' (no wheels) or 'burnt'."""
+def bus(rng, length=10.5, width=2.7, state=None, colour=None):
+    """A country bus along x, nose towards +x: full cover.  state: 'ok', 'wreck' (on blocks) or 'burnt';
+    colour: 'yellow', 'blue', 'green', 'red' or 'white'."""
     state = state or rng.choice(('ok', 'ok', 'ok', 'wreck', 'burnt'))
     p = Piece()
     h, w = length / 2 - .1, min(width, 2.6) / 2
     body, stripe, roof = (T(t) for t in rng.choice((
-        ('worn_yellow', 'worn_red', 'worn_white'), ('worn_blue', 'worn_white', 'worn_white'),
-        ('worn_green', 'worn_yellow', 'worn_white'), ('worn_red', 'worn_white', 'worn_blue'),
-        ('worn_orange', 'worn_white', 'worn_green'), ('worn_white', 'worn_blue', 'worn_white'))))
-    if state == 'burnt':
+        ('paint_yellow', 'worn_red', 'worn_white'), ('paint_blue', 'worn_white', 'paint_blue'),
+        ('paint_green', 'worn_yellow', 'paint_green'), ('paint_red', 'worn_white', 'paint_red'),
+        ('paint_white', 'worn_green', 'paint_white'), ('paint_white', 'worn_blue', 'paint_white'))))
+    if colour in ('yellow', 'blue', 'green', 'red', 'white'):
+        body = T('paint_' + colour)
+        stripe = T({'yellow': 'worn_red', 'white': 'worn_blue'}.get(colour, 'worn_white'))
+        roof = T('paint_' + colour)
+    burnt = state == 'burnt'
+    if burnt:
         body = stripe = roof = T('rust')
-    sink = .3 if state == 'wreck' else 0.0
-    nose = h - 1.5
-    _box(p, -h, -w, nose, w, .55 - sink, 1.55 - sink, body, scale=(3, 3), bottom=True)
-    _box(p, -h, -w, nose, w, 1.55 - sink, 2.3 - sink, T('tar' if state == 'burnt' else 'glass'), lid=False,
-         scale=(2.4, .75), base=1.55 - sink)
-    _box(p, -h, -w, nose, w, 2.3 - sink, 2.75 - sink, body, scale=(3, 3))
-    _box(p, nose, -w + .22, h, w - .22, .55 - sink, 1.5 - sink, body, scale=(3, 3), bottom=True)
-    x = -h
-    while x < nose - .05:
-        for s in (-1, 1):
-            _trim(p, x, s * w - .045, x + .1, s * w + .045, 1.55 - sink, 2.3 - sink, body)
-        x += (nose + h - .1) / 8
+    sink = .25 if state == 'wreck' else 0.0
+    nose = h - 1.5                                    # where the passenger body ends and the bonnet begins
+    front, rear = nose + .55, -h + 2.2
+    r = .52
+    y0, belt, head, eave = .5 - sink, 1.5 - sink, 2.35 - sink, 2.62 - sink
+
+    def face(tex, pts, way, scale=2.0, uvs=None, kind='solid'):
+        poly(p, tex, pts, way, uvs, kind=kind, scale=scale)
+
     for s in (-1, 1):
-        _trim(p, -h - .02, s * w - .02, nose + .02, s * w + .02, 1.2 - sink, 1.42 - sink, stripe)
-    for x in (-h - .06, h + .02):
-        _trim(p, x, -w, x + .08, w, .5 - sink, .75 - sink, T('rust'))
-    if state != 'wreck':
-        for x in (-h + 1.8, nose + .25):
-            for s in (-1, 1):
-                _wheel(p, x, s * (w - .05), .52, .34)
-    else:
-        for x in (-h + 1.8, nose + .25):
-            for s in (-1, 1):
-                _trim(p, x - .5, s * (w - .2) - .2, x + .5, s * (w - .2) + .2, 0, .3, T('concrete_stained'))
-    for z in (-.55, .55):
-        _panel(p, (1, 0), h, z, 1.0 - sink, 1.3 - sink, .3, T('glass'))
-    _trim(p, -h + .5, -w + .18, nose - .6, w - .18, 2.75 - sink, 2.86 - sink, roof)
-    if state == 'ok' and rng.random() < .6:
-        for z in (-w + .25, w - .25):
-            _bar(p, T('rust'), (-h + .6, 3.05, z), (nose - .7, 3.05, z), .035)
+        z = s * w
+        # the lower side, cut round the wheel arches
+        x = -h
+        for c in (rear, None):
+            end = c - .72 if c is not None else nose
+            face(body, [(x, y0, z), (end, y0, z), (end, belt, z), (x, belt, z)], (0, 0, s))
+            if c is None:
+                break
+            arch = [(c - .72, y0), (c - .5, 1.1 - sink), (c - .2, 1.22 - sink), (c + .2, 1.22 - sink),
+                    (c + .5, 1.1 - sink), (c + .72, y0)]
+            for (ax, ay), (bx, by) in zip(arch, arch[1:]):
+                face(body, [(ax, ay, z), (bx, by, z), (bx, belt, z), (ax, belt, z)], (0, 0, s))
+            x = c + .72
+        # window band: dark glass set back between pillars
+        gz = s * (w - .05)
+        face(T('tar' if burnt else 'glass'), [(-h, belt, gz), (nose, belt, gz), (nose, head, gz), (-h, head, gz)],
+             (0, 0, s), uvs=[(0, 1), (7, 1), (7, 0), (0, 0)])
+        for k in range(8):
+            x = -h + k * (nose + h - .1) / 7
+            face(body, [(x, belt, z), (x + .1, belt, z), (x + .1, head, z), (x, head, z)], (0, 0, s))
+        face(body, [(-h, head, z), (nose, head, z), (nose, eave, z), (-h, eave, z)], (0, 0, s))
+        for yy in (belt, head):                                                  # sill and lintel returns
+            face(body, [(-h, yy, gz), (nose, yy, gz), (nose, yy, z), (-h, yy, z)], (0, 1 if yy == belt else -1, 0))
+        # two mouldings and the passenger door
+        for yy, tall, tex in ((1.28 - sink, .14, stripe), (belt - .03, .05, T('iron'))):
+            face(tex, [(-h, yy, z + s * .012), (nose, yy, z + s * .012), (nose, yy + tall, z + s * .012),
+                       (-h, yy + tall, z + s * .012)], (0, 0, s), kind='trim')
+        # bonnet side and front wing
+        bz = s * (w - .28)
+        face(body, [(nose, y0 + .1, bz), (h, y0 + .1, bz), (h, 1.32 - sink, bz), (nose, 1.52 - sink, bz)], (0, 0, s))
+        wing = [(front - .68, .62 - sink), (front - .45, 1.08 - sink), (front, 1.2 - sink), (front + .45, 1.08 - sink),
+                (front + .68, .62 - sink)]
+        for (ax, ay), (bx, by) in zip(wing, wing[1:]):
+            face(body, [(ax, ay, bz), (bx, by, bz), (bx, by, z), (ax, ay, z)], (0, 1, 0), kind='trim')
+            face(body, [(ax, ay - .12, z), (bx, by - .12, z), (bx, by, z), (ax, ay, z)], (0, 0, s), kind='trim')
+    face(T('iron'), [(nose - .6, belt - 1.0, w + .014), (nose - .6, head, w + .014), (nose - .55, head, w + .014),
+                     (nose - .55, belt - 1.0, w + .014)], (0, 0, 1), kind='trim')
+    # roof: a rounded section
+    ring = [(-w, eave), (-w * .86, eave + .2), (-w * .5, eave + .33), (0, eave + .37), (w * .5, eave + .33),
+            (w * .86, eave + .2), (w, eave)]
+    for (a, ya), (b, yb) in zip(ring, ring[1:]):
+        face(roof, [(-h, ya, a), (nose, ya, a), (nose, yb, b), (-h, yb, b)], (0, 1, (a + b) / 2), kind='trim')
+    for x, s in ((-h, -1), (nose, 1)):
+        face(body, [(x, y, z) for z, y in ring], (s, 0, 0))
+    # back: panel, rear window, ladder; front: windscreen over the bonnet
+    face(body, [(-h, y0, -w), (-h, y0, w), (-h, belt, w), (-h, belt, -w)], (-1, 0, 0))
+    face(body, [(-h, head, -w), (-h, head, w), (-h, eave, w), (-h, eave, -w)], (-1, 0, 0))
+    face(T('tar' if burnt else 'glass'), [(-h, belt, -w), (-h, belt, w), (-h, head, w), (-h, head, -w)], (-1, 0, 0),
+         uvs=[(0, 1), (2, 1), (2, 0), (0, 0)])
+    for z in (-w, -.04, w - .08):
+        face(body, [(-h - .012, belt, z), (-h - .012, belt, z + .08), (-h - .012, head, z + .08), (-h - .012, head, z)],
+             (-1, 0, 0), kind='trim')
+    for z in (.45, .85):
+        _bar(p, T('iron'), (-h - .05, .9 - sink, z), (-h - .05, eave + .2, z), .025)
+    for y in range(6):
+        _bar(p, T('iron'), (-h - .05, 1.05 - sink + y * .32, .45), (-h - .05, 1.05 - sink + y * .32, .85), .02)
+    face(body, [(nose, y0, -w), (nose, y0, w), (nose, belt, w), (nose, belt, -w)], (1, 0, 0))
+    face(T('tar' if burnt else 'glass'), [(nose, belt, -w), (nose, belt, w), (nose, head, w), (nose, head, -w)],
+         (1, 0, 0), uvs=[(0, 1), (2, 1), (2, 0), (0, 0)])
+    for z in (-w, -.035, w - .07):
+        face(body, [(nose + .012, belt, z), (nose + .012, belt, z + .07), (nose + .012, head, z + .07),
+                    (nose + .012, head, z)], (1, 0, 0), kind='trim')
+    face(body, [(nose, head, -w), (nose, head, w), (nose, eave, w), (nose, eave, -w)], (1, 0, 0))
+    # bonnet top and grille
+    bw = w - .28
+    face(body, [(nose, 1.52 - sink, -bw), (h, 1.32 - sink, -bw), (h, 1.32 - sink, bw), (nose, 1.52 - sink, bw)],
+         (0, 1, 0))
+    face(body, [(h, y0 + .1, -bw), (h, y0 + .1, bw), (h, 1.32 - sink, bw), (h, 1.32 - sink, -bw)], (1, 0, 0))
+    for k in range(7):
+        y = .7 - sink + k * .08
+        face(T('iron'), [(h + .015, y, -.45), (h + .015, y, .45), (h + .015, y + .045, .45), (h + .015, y + .045, -.45)],
+             (1, 0, 0), kind='trim')
+    for z in (-bw + .2, bw - .2):
+        lamp = [(h + .02, 1.05 - sink + .12 * math.sin(math.tau * i / 8), z + .12 * math.cos(math.tau * i / 8))
+                for i in range(8)]
+        face(T('iron' if burnt else 'worn_white'), lamp, (1, 0, 0), kind='trim')
+    for x in (-h - .1, h + .02):
+        _trim(p, x, -w + .02, x + .1, w - .02, .48 - sink, .68 - sink, T('iron'))
+    # underside, so nothing shows through under the body
+    face(T('iron'), [(-h, y0 + .12, -w + .1), (nose, y0 + .12, -w + .1), (nose, y0 + .12, w - .1),
+                     (-h, y0 + .12, w - .1)], (0, -1, 0), kind='trim')
+    for x in (rear, front):
+        for s in (-1, 1):
+            if state == 'wreck':
+                _trim(p, x - .3, s * (w - .35) - .2, x + .3, s * (w - .35) + .2, 0, .35, T('concrete_stained'))
+            else:
+                assets.wheel(p, x, r - (.08 if burnt else 0), s * (w - .17), r - (.08 if burnt else 0), .32, 2)
+            _trim(p, x - .72, s * (w - .42) - .02, x + .72, s * (w - .42) + .02, .45 - sink, 1.22 - sink, T('iron'))
+    if state == 'ok' and rng.random() < .6:                                      # luggage rack and bundles
+        for z in (-w + .3, w - .3):
+            _bar(p, T('iron'), (-h + .6, eave + .52, z), (nose - .9, eave + .52, z), .03)
+            for k in range(4):
+                x = -h + .6 + k * (nose + h - 1.5) / 3
+                _bar(p, T('iron'), (x, eave + .2, z), (x, eave + .52, z), .02)
         x = -h + .8
-        while x < nose - 1.6:
-            _trim(p, x, -w + .35, x + rng.uniform(.6, 1.2), w - .35, 2.86, 2.86 + rng.uniform(.25, .55),
+        while x < nose - 2.0:
+            _trim(p, x, -w + .4, x + rng.uniform(.6, 1.1), w - .4, eave + .34, eave + .34 + rng.uniform(.25, .5),
                   T(rng.choice(('canvas_cream', 'canvas_green', 'wood_bare', 'canvas_blue'))))
-            x += 1.5
+            x += 1.4
+    iron, dark = T('iron'), T('tar')
+    for s in (-1, 1):
+        for k in range(7):                                       # the sliding bar across each window
+            x0, x1 = -h + .1 + k * (nose + h - .1) / 7, -h + (k + 1) * (nose + h - .1) / 7
+            _trim(p, x0, s * (w - .045) - .008, x1, s * (w - .045) + .008, head - .28, head - .24, iron)
+        _bar(p, iron, (nose, 1.9 - sink, s * w), (nose + .3, 2.0 - sink, s * (w + .2)), .018)        # mirrors
+        _trim(p, nose + .28, s * (w + .2) - .03, nose + .34, s * (w + .2) + .09, 1.75 - sink, 2.08 - sink, dark)
+        for y, z, tex in ((1.05, w - .22, 'worn_red'), (1.3, w - .22, 'worn_orange')):               # tail lamps
+            _trim(p, -h - .03, s * z - .09, -h, s * z + .09, y - sink, y + .16 - sink, T(tex), bottom=True)
+        for c in (rear, front):                                   # mud flaps and arch lips
+            _trim(p, c - .82, s * (w - .12) - .1, c - .76, s * (w - .12) + .1, .22 - sink, .7 - sink, dark)
+    for x, s in ((-h, -1), (nose, 1)):                            # destination board over the glass
+        _trim(p, x + s * .02 - .02, -.75, x + s * .02 + .02, .75, head + .03, head + .24, dark, bottom=True)
+    for y in (.3, .5):                                            # step under the passenger door
+        _trim(p, nose - .75, w - .1, nose - .1, w + .03, y - sink, y + .04 - sink, iron, bottom=True)
+    _bar(p, dark, (-h + .5, .45 - sink, -w + .35), (-h - .2, .42 - sink, -w + .35), .06, 6)          # exhaust
     p.block(-h, -w, nose, w, 0, 2.6)
     p.block(nose, -w + .22, h, w - .22, 0, 1.5 - sink)
     return p
@@ -707,37 +835,19 @@ def _extrude(p, tex, outline, z0, z1, kind='solid'):
 
 
 def car_stack(rng, length=6.0, width=3.0):
-    """Stripped car bodies piled up along x in a wrecking yard: full cover, crushed and rusty."""
+    """Wrecks piled up along x in a breaker's yard, the game's own cars in their burnt skins: full cover."""
     p = Piece()
     h, w = length / 2 - .1, min(width, 3.0) / 2 - .2
     y = 0.0
     for tier in range(3):
-        skin = T(rng.choice(('rust', 'rust', 'worn_blue', 'worn_red', 'worn_white', 'worn_green', 'worn_yellow')))
-        long = min(2 * h, rng.uniform(4.0, 4.6))
-        dx, dz = rng.uniform(-1, 1) * (h - long / 2), rng.uniform(-.15, .15)
-        nose = rng.choice((-1, 1))
-        at = lambda u: dx + nose * (u - .5) * long
-        belt = y + rng.uniform(.62, .72)
-        roof = belt + (rng.uniform(.2, .34) if tier < 2 else rng.uniform(.4, .55))
-        _extrude(p, skin, [(at(0), y + .28), (at(.06), y + .08), (at(.94), y + .08), (at(1), y + .26),
-                           (at(.97), belt - .06), (at(.7), belt), (at(0), belt)], dz - w, dz + w)
-        _extrude(p, T('tar'), [(at(.12), belt), (at(.66), belt), (at(.55), roof - .06), (at(.22), roof - .06)],
-                 dz - w * .84, dz + w * .84, 'trim')
-        _extrude(p, skin, [(at(.2), roof - .07), (at(.57), roof - .07), (at(.55), roof), (at(.22), roof)],
-                 dz - w * .88, dz + w * .88, 'trim')
-        for u0, u1 in ((.12, .22), (.39, .42), (.66, .55)):
-            for side in (-1, 1):
-                _bar(p, skin, (at(u0), belt, dz + side * w * .85), (at(u1), roof - .05, dz + side * w * .85), .05)
-        for u in (.18, .8):                                    # empty wheel arches, a wheel left here and there
-            for side in (-1, 1):
-                z = dz + side * (w + .012)
-                arch = [(at(u) + .42 * math.cos(math.pi * k / 7), y + .1 + .42 * math.sin(math.pi * k / 7), z)
-                        for k in range(8)]
-                poly(p, T('tar'), arch, (0, 0, side))
-                if tier == 0 and rng.random() < .3:
-                    _wheel(p, at(u), dz + side * (w - .02), .33, .2)
-        y = roof - .04
-    p.block(-h, -w - .1, h, w + .1, 0, min(y, 2.6))
+        name = rng.choice(('game_car_sedan', 'game_car_hatch', 'game_car_coupe', 'game_car_hatch_red',
+                           'game_police_car'))
+        flat = 0.62 if tier < 2 else 0.85
+        assets._stamp(p, name, rng.uniform(-.35, .35), y - (0.08 if tier else 0.0), rng.uniform(-.15, .15),
+                      rng.choice((1, -1)) * math.pi / 2 + rng.uniform(-.1, .1), (1.0, flat, 1.0),
+                      wreck=rng.random() < 0.65)
+        y += 1.37 * flat - 0.04
+    p.block(-h, -w, h, w, 0, min(y, 2.6))
     return p
 
 
@@ -962,7 +1072,8 @@ def hoarding(rng, length=8.0, high=2.3):
              T(rng.choice(('corrugated_rust', 'corrugated_galv', 'corrugated_green', 'corrugated_blue', 'wood_bare'))),
              solid=False, scale=(1.5, 2.3))
         if rng.random() < .2:
-            _panel(p, (0, 1), (x + b) / 2, .05, .8, 1.9, b - x - .1, T('posters'))
+            _panel(p, (0, 1), (x + b) / 2, .05, .8, 1.9, min(.55, b - x - .1), T('posters'),
+                   cell_uv('posters', rng.randrange(8)))
         x = b
     p.block(-h, -.1, h, .1, 0, high)
     return p

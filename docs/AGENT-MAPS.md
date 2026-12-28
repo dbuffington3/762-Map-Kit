@@ -57,7 +57,7 @@ measurement. There is **no automatic height map import**: a grey-scale picture c
 
 **Revise after playing**
 
-> In mk_ravine, the gully is too hard to get through and there is no cover on the north end of the causeway.
+> In mk_gorge, the gully is too hard to get through and there is no cover on the north end of the causeway.
 > Widen the gully to 5 m and add two pieces of waist-high cover there. Keep everything else.
 
 **Add things by hand**
@@ -85,6 +85,12 @@ btr40 hilux hummer huey`.  Prefer these to the kit's `pickup` and `truck`.
 The sector editor moves fighters, entry and exit points and patrol routes, not scenery ([EDITOR.md](EDITOR.md)).
 Reshaping geometry in Blender is described in the [README](../README.md); no level built that way has been loaded
 in the game.
+
+## Whole towns, and many maps
+
+Town maps from street plans, parallel builds, the full rebuild and blanking a story town for sharing are in
+[AGENT-TOWN.md](AGENT-TOWN.md). Splitting that work among subagents, with the prompts and the tools to install,
+is in [AGENT-TEAM.md](AGENT-TEAM.md).
 
 ## Not done yet
 

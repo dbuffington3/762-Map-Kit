@@ -1,0 +1,37 @@
+{
+ "name": "example",
+ "title": "Isla Ejemplo",
+ "size": 500,
+ "seed": 3,
+ "sea": [[[-20, -20], [520, -20], [520, 520], [-20, 520]]],
+ "islands": [[[90, 130], [180, 70], [300, 90], [420, 150], [440, 270], [380, 390], [260, 440], [140, 400], [70, 290]]],
+ "lakes": [{"name": "Laguna", "points": [[235, 215], [262, 205], [280, 225], [265, 245], [240, 240]]}],
+ "rivers": [{"name": "Rio Uno", "width": 2.4, "points": [[258, 240], [265, 290], [240, 340], [250, 400], [255, 460]]}],
+ "roads": [
+  [[130, 180], [210, 140], [320, 150], [390, 220], [380, 330], [300, 380], [180, 360], [130, 280], [130, 180]]
+ ],
+ "tracks": [[[210, 140], [200, 220], [180, 360]], [[390, 220], [320, 280], [300, 380]]],
+ "rail": [],
+ "ferries": [],
+ "borders": [],
+ "mountains": [[170, 240, 40, 0.8], [330, 215, 45, 0.9], [345, 250, 30, 0.6]],
+ "fields": [[260, 140, 45], [200, 370, 40]],
+ "towns": [
+  {"id": "A", "name": "Puerto Uno", "at": [392, 222], "radius": 12},
+  {"id": "B", "name": "Dos", "at": [130, 180], "radius": 7},
+  {"id": "C", "name": "Tres", "at": [180, 362], "radius": 7}
+ ],
+ "sites": [],
+ "labels": [{"text": "ISLA EJEMPLO", "at": [250, 60], "size": 18, "spacing": 8}],
+ "places": [
+  {"id": "1", "map": "mk_village", "name": "River Village", "at": [272, 300]},
+  {"id": "2", "map": "mk_terraces", "name": "Coffee Terraces", "at": [262, 138]},
+  {"id": "3", "map": "mk_mission", "name": "Ruined Mission", "at": [132, 182]},
+  {"id": "4", "map": "mk_quarry", "name": "Old Quarry", "at": [330, 250]},
+  {"id": "5", "map": "mk_sawmill", "name": "Logging Camp", "at": [182, 358]},
+  {"id": "6", "map": "mk_harbor", "name": "Harbour Seven", "at": [408, 225]},
+  {"id": "7", "map": "mk_depot", "name": "Depot Nine", "at": [380, 326]},
+  {"id": "8", "map": "mk_gorge", "name": "Ravine Road", "at": [200, 222]},
+  {"id": "9", "map": "mk_ford", "name": "Dry River Crossing", "at": [300, 378]}
+ ]
+}

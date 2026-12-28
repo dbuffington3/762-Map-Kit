@@ -48,7 +48,8 @@ class Piece:
     """What an asset function fills in.
 
     Meshes are keyed (texture, level, kind): level 1 = walls and floor, 2 = roof; kind 'solid',
-    'inner' (the hidden patch that marks an enterable building) or 'leaf' (cut-out foliage).
+    'inner' (the hidden patch that marks an enterable building) 'leaf' (cut-out foliage),
+    'decal' (cut-out paint or paper lying on a surface) or 'blend' (soft stains).
     """
 
     def __init__(self, building=False):
@@ -56,6 +57,7 @@ class Piece:
         self.meshes, self.solids, self.doors = {}, [], []
         self.leaves = []                    # doors that open: (hinge, shut end, open end, height, texture)
         self.panes = []                     # window glass: (one foot, other foot, sill, head, level)
+        self.chests = []                    # containers that open: (box name, texture, Mesh)
         self.footprint = None               # (x0, z0, x1, z1) of the floor, buildings only
         self.decks = []                     # raised walking surfaces: (centre line start, end) as (x, y, z), width
         self.hollow = False                 # a building so large that loose things are scattered inside it
@@ -136,6 +138,10 @@ class Piece:
             out.doors.append((px + x, pz + z, qx, qz))
         out.leaves = [(move(a), move(b), move(c), h, tex) for a, b, c, h, tex in self.leaves]
         out.panes = [(move(a), move(b), s + y, h + y, level) for a, b, s, h, level in self.panes]
+        for box, texture, mesh in self.chests:
+            m = Mesh()
+            m.verts, m.faces, m.uvs = [move(p) for p in mesh.verts], list(mesh.faces), list(mesh.uvs)
+            out.chests.append((box, texture, m))
         for a, b, wide in self.decks:
             out.decks.append((move(a), move(b), wide))
         if self.footprint:
@@ -145,5 +151,5 @@ class Piece:
         return out
 
     def bounds(self):
-        points = [p for m in self.meshes.values() for p in m.verts]
+        points = [p for m in [*self.meshes.values(), *(c[2] for c in self.chests)] for p in m.verts]
         return np.min(points, axis=0), np.max(points, axis=0)

@@ -107,8 +107,8 @@ Only one such map can be added this way at a time.
 
 `quest.py` rebuilds the script whole, so name **every** layout that should be in the game, in one call:
 
-    python kit/quest.py layouts/village.json layouts/mk_riverbed.json layouts/mk_ravine.json \
-        layouts/mk_mission.json layouts/mk_terraces.json layouts/mk_logging.json layouts/mk_quarry.json \
+    python kit/quest.py layouts/village.json layouts/mk_ford.json layouts/mk_gorge.json \
+        layouts/mk_mission.json layouts/mk_terraces.json layouts/mk_sawmill.json layouts/mk_quarry.json \
         --game "<game>" --questkit <762-Quest-Editor folder> --install
 
 It refuses to leave out a map it installed before unless given `--drop`.  Run `make_map.py --install` for each

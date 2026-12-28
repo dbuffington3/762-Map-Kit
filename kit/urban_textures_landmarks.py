@@ -8,7 +8,7 @@ import numpy as np
 import urban_textures as ut
 from urban_textures import SIZE, _add, _fbm, _grain, _mix, _shade, _smooth, _solid, _tga
 
-PAINTS = {'white': (196, 193, 178), 'red': (142, 58, 44), 'green': (72, 104, 82), 'blue': (62, 94, 128),
+PAINTS = {'white': (150, 147, 134), 'red': (142, 58, 44), 'green': (72, 104, 82), 'blue': (62, 94, 128),
           'yellow': (198, 152, 52), 'orange': (184, 102, 46), 'olive': (102, 102, 68), 'brown': (118, 74, 52),
           'black': (48, 46, 44)}
 
@@ -29,9 +29,9 @@ def worn(colour, seams=True):
 
 
 def rust():
-    img = _shade(_solid((120, 70, 42)), (_fbm(801, 6, 5) - 0.5) * 60 + _grain(802, 12))
+    img = _shade(_solid((106, 72, 50)), (_fbm(801, 6, 5) - 0.5) * 60 + _grain(802, 12))
     img = _mix(img, (66, 40, 30), _smooth(_fbm(803, 9, 4), 0.52, 0.68) * 0.8)
-    img = _mix(img, (168, 104, 52), _smooth(_fbm(804, 14, 3), 0.6, 0.75) * 0.7)
+    img = _mix(img, (140, 96, 58), _smooth(_fbm(804, 14, 3), 0.6, 0.75) * 0.7)
     img = _mix(img, (112, 108, 100), _smooth(_fbm(805, 5, 4), 0.66, 0.78) * 0.5)
     return _tga(img)
 

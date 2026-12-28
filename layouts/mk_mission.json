@@ -2,7 +2,7 @@
  "name": "mk_mission",
  "seed": 13,
  "size": 96,
- "title": "Ruined Mission",
+ "title": "Mission",
  "description": "The roofless church and cloister of a mission the jungle is taking back.",
  "game": {
   "id": "MkMission",

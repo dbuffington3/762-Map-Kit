@@ -21,4 +21,7 @@ kit/urban_plaza.py
 kit/urban_prologue.py
 kit/story_mk_*
 kit/mk_prologue*
+kit/mk_plaza*
+layouts/mk_plaza.json
+kit/story_mk_plaza.py
 layouts/mk_prologue.json

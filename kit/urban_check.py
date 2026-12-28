@@ -1,6 +1,7 @@
 """Check urban prefabs on flat ground with the kit's own walk grid: ways in, exits, decks, turn points.
 
 python kit/urban_check.py [name ...]                     (no names: every urban prefab)
+python kit/urban_check.py --text [name ...]              lettering that would read backwards
 python kit/urban_check.py --layout <layout.json> <dir>    a whole map: where can nobody go?  Use after placing
                                                           pieces close together.
 """
@@ -145,7 +146,54 @@ def check_layout(path, work):
     print('%d wall corners in open space without a turn point%s' % (len(bare), ': %s' % bare if bare else ''))
 
 
+# textures whose picture can be told from its mirror image: lettering, hung things, stencils
+LETTERED = ('mku_signs', 'mku_dc_posters', 'mku_dc_graffiti', 'mku_dc_wall_ads', 'mku_dc_bills', 'mku_fc_', 'mku_fw_',
+            'mku_crate', 'mku_dumpster', 'mku_mural', 'obj_metal@container_0')
+
+
+def mirrored(names=None):
+    """{name: {texture: faces}} of the lettered pictures that read backwards from the side they face."""
+    import numpy as np
+    import assets
+    import urban_textures
+    lettered = {t for t in list(urban_textures.MAKERS) if any(k in t for k in LETTERED)}
+    lettered |= set(assets.CONTAINERS)
+    every, bad = dict(urban_prefabs.URBAN), {}
+    every.update(assets.ASSETS if names else {n: f for n, f in assets.ASSETS.items()
+                                              if f.__module__.startswith('urban')})
+    for name in names or sorted(every):
+        for seed in (1, 2, 3, 5, 8):
+            try:
+                piece = every[name](random.Random(seed))
+            except Exception as error:
+                bad[name] = {'ERROR': repr(error)}
+                break
+            for (texture, _, _), mesh in piece.meshes.items():
+                if texture not in lettered:
+                    continue
+                count = 0
+                for f in mesh.faces:
+                    a, b, c = (np.array(mesh.verts[i], float) for i in f)
+                    ta, tb, tc = (np.array(mesh.uvs[i], float) for i in f)
+                    d, e = tb - ta, tc - ta
+                    det = d[0] * e[1] - d[1] * e[0]
+                    if abs(det) < 1e-9:
+                        continue
+                    du = ((b - a) * e[1] - (c - a) * d[1]) / det
+                    dv = ((c - a) * d[0] - (b - a) * e[0]) / det
+                    normal = np.cross(b - a, c - a)
+                    count += np.dot(np.cross(du, dv), normal) < 0
+                if count:
+                    row = bad.setdefault(name, {})
+                    row[texture] = max(row.get(texture, 0), int(count))
+    return bad
+
+
 if __name__ == '__main__':
+    if sys.argv[1:2] == ['--text']:
+        for name, row in mirrored(sys.argv[2:] or None).items():
+            print('%-18s backwards: %s' % (name, row))
+        raise SystemExit
     if sys.argv[1:2] == ['--layout']:
         check_layout(*sys.argv[2:4])
         sys.exit()

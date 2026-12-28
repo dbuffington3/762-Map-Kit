@@ -5,6 +5,8 @@ the name the game already ships them under; no texture or model file of the game
 CATALOGUE at the bottom is what layout files and the preview sheet use.
 """
 import math
+import os
+import sys
 
 import numpy as np
 
@@ -25,10 +27,82 @@ FROND, BANANA, GRASS = 'plant_leaf@palm_001full', 'plant_leaf@palm_003full', 'pl
 ROCK, STONES = 'ground_stone@rock002j', 'obj_stone@stones_001'
 CRATE, DRUM = 'obj_wood@boxes_001j', 'obj_metal@barrel_001j'
 RUBBER, SACK = 'obj_stone@rubber_001n', 'obj_stone@sandbag_j001'
-CONTAINERS = ['obj_metal@container_001', 'obj_metal@container_002', 'obj_metal@container_004j']
+CONTAINERS = ['obj_metal@container_001', 'obj_metal@container_002', 'obj_metal@container_003']
 CLOTH = ['obj_misc@cloth_001a', 'obj_misc@tent_002a', 'obj_misc@camonet_01j']
 
 WALL, TALL, DOOR, SILL, HEAD, WIDE = 0.2, 2.8, 2.2, 1.0, 2.0, 1.3
+
+
+def _stamp(p, name, x=0.0, y=0.0, z=0.0, yaw=0.0, scale=(1.0, 1.0, 1.0), wreck=False):
+    """One of the game's own models, read from the player's copy (see urban_props_game)."""
+    scripts = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts')
+    if scripts not in sys.path:
+        sys.path.append(scripts)
+    import urban_props_game
+    urban_props_game.stamp(p, name, x, y, z, yaw, scale, wreck)
+
+
+# The game's wheel picture (82 x 82): hub faces as circles, a strip of tread down the right edge.
+WHEEL = 'weels'
+_HUBS = {'steel': (0.25, 0.25), 'cap': (0.75, 0.25), 'bare': (0.245, 0.755)}
+_TREAD = (0.815, 0.985, 0.52, 0.98)
+
+
+def wheel(p, cx, cy, cz, r=0.45, w=0.3, axis=0, hub='steel', sides=12, hole=0.0):
+    """A wheel or tyre mapped as the game maps its own: the tread strip round the rim, the whole side of the
+    wheel on each face.  axis: the axle (0 = x, 1 = y lying flat, 2 = z).  hole: radius of the opening of a bare
+    tyre (0 = a wheel)."""
+    m = p.mesh(WHEEL, 1, 'trim')             # no turn points round a wheel
+    u, v = [(2, 1), (0, 2), (0, 1)][axis]
+    def at(side, radius, k):
+        a = math.tau * k / sides
+        out = [cx, cy, cz]
+        out[axis] += side * w / 2
+        out[u] += radius * math.cos(a)
+        out[v] += radius * math.sin(a)
+        return tuple(out)
+    hu, hv = _HUBS['bare' if hole else hub]
+    disc = lambda radius, k: (hu + 0.235 * radius / r * math.cos(math.tau * k / sides),
+                              hv - 0.235 * radius / r * math.sin(math.tau * k / sides))
+    u0, u1, v0, v1 = _TREAD
+    repeat = math.tau * r / sides / max(w * 2.0, 0.2)
+    for k in range(sides):
+        a, b = math.tau * (k + 0.5) / sides, repeat
+        out = [0.0, 0.0, 0.0]
+        out[u], out[v] = math.cos(a), math.sin(a)
+        quad = [at(-1, r, k), at(1, r, k), at(1, r, k + 1), at(-1, r, k + 1)]
+        top = v0 + (v1 - v0) * min(b, 1.0)
+        m.poly(quad, [(u0, v0), (u1, v0), (u1, top), (u0, top)], out)
+        for side in (-1, 1):
+            way = [0.0, 0.0, 0.0]
+            way[axis] = side
+            if hole:
+                ring = [at(side, hole, k), at(side, r, k), at(side, r, k + 1), at(side, hole, k + 1)]
+                m.poly(ring, [disc(hole, k), disc(r, k), disc(r, k + 1), disc(hole, k + 1)], way)
+            else:
+                middle = [cx, cy, cz]
+                middle[axis] += side * w / 2
+                m.poly([tuple(middle), at(side, r, k), at(side, r, k + 1)], [(hu, hv), disc(r, k), disc(r, k + 1)], way)
+        if hole:
+            inner = [at(-1, hole, k), at(1, hole, k), at(1, hole, k + 1), at(-1, hole, k + 1)]
+            m.poly(inner, [(u0, v0), (u1, v0), (u1, top), (u0, top)], [-c for c in out])
+
+
+# The game's container picture: the long side across the top half, the door end bottom left, plain ribs bottom right.
+def _container(p, x0, z0, x1, z1, y0, high, skin, ends=(True, True)):
+    """A shipping container lying along z, mapped as the game maps its own."""
+    m, y1 = p.mesh(skin), y0 + high
+    for x, sign in ((x0, -1), (x1, 1)):
+        left, right = (1, 0) if sign < 0 else (0, 1)                 # the lettering reads from outside
+        m.poly([(x, y0, z0), (x, y0, z1), (x, y1, z1), (x, y1, z0)],
+               [(left, .492), (right, .492), (right, .008), (left, .008)], (sign, 0, 0))
+    for z, sign, shut in ((z0, -1, ends[0]), (z1, 1, ends[1])):
+        if shut:
+            left, right = (.496, .004) if sign > 0 else (.004, .496)
+            m.poly([(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)],
+                   [(left, .995), (right, .995), (right, .508), (left, .508)], (0, 0, sign))
+    m.poly([(x0, y1, z0), (x0, y1, z1), (x1, y1, z1), (x1, y1, z0)], [(.996, .992), (.504, .992), (.504, .508),
+                                                                      (.996, .508)], (0, 1, 0))
 
 
 # --- buildings -----------------------------------------------------------------------------------------
@@ -256,13 +330,35 @@ def stone_wall(rng, length=4.0, high=1.1):
 
 
 def sandbags(rng, length=2.6, rows=4):
+    """A sandbag wall along x, mapped as the game maps its own: one picture of stacked bags over a rounded face."""
     p = Piece()
-    for row in range(rows):
-        x = -length / 2 + (row % 2) * 0.18
-        while x < length / 2 - 0.3:
-            _bag(p, rng, x + 0.29, rng.uniform(-0.03, 0.03), row * 0.22)
-            x += 0.58
-    p.block(-length / 2, -0.25, length / 2, 0.25, 0, rows * 0.22)
+    m, high, half = p.mesh(SACK), rows * 0.24, length / 2
+    profile = [(-0.26, 0.0), (-0.3, high * 0.25), (-0.26, high * 0.5), (-0.24, high * 0.72), (-0.18, high * 0.91),
+               (-0.07, high), (0.07, high), (0.18, high * 0.91), (0.24, high * 0.72), (0.26, high * 0.5),
+               (0.3, high * 0.25), (0.26, 0.0)]
+    round_to = [0.0]
+    for a, b in zip(profile, profile[1:]):
+        round_to.append(round_to[-1] + math.dist(a, b))
+    n = max(2, round(length / 0.45))
+    xs = [-half + length * i / n for i in range(n + 1)]
+    # bags never lie in a dead straight line: each section sags and bulges a little, and the ends slump
+    sag = [(rng.uniform(0.9, 1.04), rng.uniform(0.9, 1.1)) for _ in xs]
+    sag[0], sag[-1] = (0.82, 0.86), (0.82, 0.86)
+
+    def at(i, k):
+        z, y = profile[k]
+        return (xs[i], y * sag[i][0], z * sag[i][1])
+    for i in range(n):
+        u0, u1 = (xs[i] + half) / 1.9, (xs[i + 1] + half) / 1.9
+        for k in range(len(profile) - 1):
+            va, vb = 1.0 - round_to[k] / 1.9, 1.0 - round_to[k + 1] / 1.9
+            (za, ya), (zb, yb) = profile[k], profile[k + 1]
+            m.poly([at(i, k), at(i + 1, k), at(i + 1, k + 1), at(i, k + 1)], [(u0, va), (u1, va), (u1, vb), (u0, vb)],
+                   (0, ya + yb - high, za + zb))
+    for i, way in ((0, -1), (n, 1)):
+        ring = [at(i, k) for k in range(len(profile))]
+        m.poly(ring, [(z / 1.9, 1.0 - y / 1.9) for _, y, z in ring], (way, 0, 0))
+    p.block(-half, -0.27, half, 0.27, 0, high)
     return p
 
 
@@ -551,12 +647,32 @@ def _crate(p, x, z, size, y=0.0, high=None, yaw=0.0, texture=CRATE):
     p.solids.append(geom.Solid(x, z, half, half, y, y + h, yaw))
 
 
+def stash_crate(rng, box='STASH', size=0.9):
+    """A crate that opens in the game, holding what is put in it.  box: the name of its box file (letters and
+    digits); crates with the same name on one map are not the same container."""
+    shape, p = Piece(), Piece()
+    _crate(shape, 0, 0, size)
+    p.chests += [(box.upper(), texture, mesh) for (texture, _, _), mesh in shape.meshes.items()]
+    p.solids = shape.solids
+    return p
+
+
 def crates(rng):
+    """A small stack of the game's own boxes: waist high on one side, chest high on the other."""
     p = Piece()
-    _crate(p, -0.45, 0, 0.9, yaw=rng.uniform(-0.2, 0.2))
-    _crate(p, 0.55, rng.uniform(-0.15, 0.15), 0.85, yaw=rng.uniform(-0.3, 0.3))
+    turn = lambda most: rng.uniform(-most, most)
+    for x, y, high, tall in ((-0.5, 0.0, 1.0, 2), (0.55, 0.0, 0.85, 1)):
+        if tall == 2:
+            for k in range(2):
+                _stamp(p, 'game_box', x + turn(0.03), k * 0.5, turn(0.03), turn(0.12), (0.92, 1.0, 0.92))
+        else:
+            _stamp(p, 'game_weapon_crate', x + 0.02, 0.0, turn(0.08), math.pi / 2 + turn(0.12), (0.5, high, 0.85))
+        p.block(x - 0.46, -0.46, x + 0.46, 0.46, 0, high)
     if rng.random() < 0.75:
-        _crate(p, -0.3, 0.05, 0.7, y=0.9, yaw=rng.uniform(-0.5, 0.5))
+        name = rng.choice(('game_box', 'game_box_small', 'game_ammo_box'))
+        size = {'game_box': (0.72, 1.0, 0.72), 'game_box_small': (1.0, 1.0, 1.0), 'game_ammo_box': (1.0, 1.0, 1.0)}
+        _stamp(p, name, -0.45 + turn(0.08), 1.0, turn(0.08), turn(0.7), size[name])
+        p.block(-0.8, -0.35, -0.1, 0.35, 1.0, 1.45)
     return p
 
 
@@ -576,20 +692,23 @@ def _drum(p, x, z, texture=DRUM, r=0.32, h=0.92):
 
 
 def drums(rng):
+    """Two to four of the game's own oil drums."""
     p = Piece()
-    for x, z in rng.sample([(-0.34, 0), (0.34, 0.05), (0, 0.62), (0.7, 0.66)], rng.randint(2, 4)):
-        _drum(p, x, z)
+    for x, z in rng.sample([(-0.36, 0), (0.36, 0.05), (0, 0.66), (0.74, 0.7)], rng.randint(2, 4)):
+        _stamp(p, 'game_barrel', x, 0.0, z, rng.uniform(0, math.tau), (0.92, 0.92, 0.92))
+        p.block(x - 0.32, z - 0.32, x + 0.32, z + 0.32, 0, 0.92)
     return p
 
 
 def tyres(rng):
+    """Stacks of old tyres."""
     p = Piece()
     for x, z, n in ((0, 0, rng.randint(2, 4)), (0.85, rng.uniform(-0.2, 0.2), rng.randint(0, 2))):
         for k in range(n):
-            y = k * 0.24
-            p.tube([(x, y, z), (x, y + 0.22, z)], [0.42, 0.42], RUBBER, sides=10, scale=(0.9, 0.5))
+            wheel(p, x + rng.uniform(-0.03, 0.03), k * 0.23 + 0.115, z + rng.uniform(-0.03, 0.03), 0.4, 0.22, 1,
+                  hole=0.21)
         if n:
-            p.block(x - 0.42, z - 0.42, x + 0.42, z + 0.42, 0, n * 0.24)
+            p.block(x - 0.4, z - 0.4, x + 0.4, z + 0.4, 0, n * 0.23)
     return p
 
 
@@ -599,9 +718,9 @@ def pallets(rng):
     for k in range(rng.randint(2, 6)):
         y = k * 0.16
         for z in (-0.55, -0.05, 0.45):
-            p.box(-0.6, z, 0.6, z + 0.1, y, y + 0.1, wood, scale=(1.2, 0.5), solid=False)
+            p.box(-0.6, z, 0.6, z + 0.1, y, y + 0.1, wood, scale=(3.6, 1.8), solid=False)
         for x in (-0.6, -0.3, 0.0, 0.3, 0.48):
-            p.box(x, -0.55, x + 0.12, 0.55, y + 0.1, y + 0.14, wood, scale=(0.5, 0.5), solid=False)
+            p.box(x, -0.55, x + 0.12, 0.55, y + 0.1, y + 0.14, wood, scale=(1.8, 1.8), solid=False)
     top = max(v[1] for m in p.meshes.values() for v in m.verts)
     p.block(-0.6, -0.55, 0.6, 0.55, 0, top)
     return p
@@ -664,27 +783,13 @@ def campfire(rng):
 # --- vehicles and containers ---------------------------------------------------------------------------
 def container(rng):
     p = Piece()
-    skin = rng.choice(CONTAINERS)
-    m = p.mesh(skin)
-    x0, x1, z0, z1, h = -1.2, 1.2, -3.0, 3.0, 2.5
-    # the pictures hold the long side on top and the end below
-    for x, sign in ((x0, -1), (x1, 1)):
-        m.poly([(x, 0, z0), (x, 0, z1), (x, h, z1), (x, h, z0)], [(0, .5), (1, .5), (1, 0), (0, 0)], (sign, 0, 0))
-    for z, sign in ((z0, -1), (z1, 1)):
-        m.poly([(x0, 0, z), (x1, 0, z), (x1, h, z), (x0, h, z)], [(0, 1), (.5, 1), (.5, .5), (0, .5)], (0, 0, sign))
-    m.poly([(x0, h, z0), (x1, h, z0), (x1, h, z1), (x0, h, z1)], [(0, 0), (0, .5), (1, .5), (1, 0)], (0, 1, 0))
-    p.block(x0, z0, x1, z1, 0, h)
+    _container(p, -1.2, -3.0, 1.2, 3.0, 0.0, 2.5, rng.choice(CONTAINERS))
+    p.block(-1.2, -3.0, 1.2, 3.0, 0, 2.5)
     return p
 
 
 def _wheel(p, x, z, r=0.45, w=0.3):
-    p.tube([(x - w / 2, r, z), (x + w / 2, r, z)], [r, r], RUBBER, sides=10, scale=(0.9, 0.5))
-    n = 10
-    for side, sign in ((x - w / 2, -1), (x + w / 2, 1)):
-        p.mesh(TIN[1]).poly([(side + sign * 0.005, r + r * 0.55 * math.sin(math.tau * i / n),
-                              z + r * 0.55 * math.cos(math.tau * i / n)) for i in range(n)],
-                            [(.5 + .3 * math.cos(math.tau * i / n), .5 + .3 * math.sin(math.tau * i / n))
-                             for i in range(n)], (sign, 0, 0))
+    wheel(p, x, r, z, r, w, 0)
 
 
 def _slab(p, profile, half, texture, scale=1.6):
@@ -706,48 +811,13 @@ def _slab(p, profile, half, texture, scale=1.6):
 
 
 def pickup(rng):
-    p = Piece()
-    paint = rng.choice(TIN)
-    _slab(p, [(-2.3, 0.55), (2.3, 0.55), (2.3, 1.05), (1.35, 1.2), (-2.3, 1.2)], 0.9, paint)
-    _slab(p, [(-0.35, 1.2), (1.35, 1.2), (0.95, 1.95), (-0.35, 1.95)], 0.86, paint)
-    q = [(-0.74, 1.3, 1.34), (0.74, 1.3, 1.34), (0.7, 1.85, 1.04), (-0.7, 1.85, 1.04)]
-    p.mesh('glass').poly(q, [(0, 1), (1, 1), (1, 0), (0, 0)], (0, 0.4, 1))
-    for x in (-0.9, 0.9):
-        p.box(x - 0.05, -2.3, x + 0.05, -0.45, 1.2, 1.55, paint, solid=False)
-    p.box(-0.9, -2.33, 0.9, -2.23, 1.2, 1.55, paint, solid=False)
-    for x in (-0.92, 0.92):
-        for z in (-1.45, 1.45):
-            _wheel(p, x, z)
-    p.block(-1.0, -2.35, 1.0, 2.35, 0, 1.4)
-    p.block(-0.9, -0.35, 0.9, 1.35, 1.4, 1.95)
-    return p
+    """The game's own pickup."""
+    return gamevehicles.vehicle('HILUX_0')(rng)
 
 
 def truck(rng):
-    p = Piece()
-    paint = rng.choice(TIN)
-    _slab(p, [(1.2, 0.8), (3.3, 0.8), (3.3, 1.65), (2.55, 1.75), (2.35, 2.55), (1.2, 2.55)], 1.1, paint)
-    q = [(-0.95, 1.8, 2.58), (0.95, 1.8, 2.58), (0.95, 2.45, 2.42), (-0.95, 2.45, 2.42)]
-    p.mesh('glass').poly(q, [(0, 1), (1, 1), (1, 0), (0, 0)], (0, 0.25, 1))
-    p.box(-1.2, -3.4, 1.2, 1.05, 0.95, 1.15, PLANKS[1], solid=False, bottom=True)
-    for x in (-1.2, 1.12):
-        p.box(x, -3.4, x + 0.08, 1.05, 1.15, 1.75, PLANKS[0], solid=False)
-    p.box(-1.2, -3.4, 1.2, -3.32, 1.15, 1.75, PLANKS[0], solid=False)
-    if rng.random() < 0.6:
-        arch = [(-1.2, 1.75), (-1.1, 2.45), (-0.6, 2.85), (0.6, 2.85), (1.1, 2.45), (1.2, 1.75)]
-        m = p.mesh(CLOTH[1], 1)
-        for i in range(len(arch) - 1):
-            (ax, ay), (bx, by) = arch[i], arch[i + 1]
-            quad = [(ax, ay, -3.3), (bx, by, -3.3), (bx, by, 0.95), (ax, ay, 0.95)]
-            out = ((ax + bx) / 2, (ay + by) / 2 - 1.6, 0)
-            for way in (out, tuple(-v for v in out)):
-                m.poly(quad, [(i / 5, 0), ((i + 1) / 5, 0), ((i + 1) / 5, 2), (i / 5, 2)], way)
-    for x in (-1.1, 1.1):
-        for z in (-2.5, -1.3, 2.5):
-            _wheel(p, x, z, 0.55, 0.36)
-    p.block(-1.3, -3.45, 1.3, 3.35, 0, 1.8)
-    p.block(-1.1, 1.2, 1.1, 2.6, 1.8, 2.55)
-    return p
+    """The game's own lorry, with or without its canvas."""
+    return gamevehicles.vehicle(rng.choice(('URAL_TENT_0', 'URAL_OPEN_0')))(rng)
 
 
 # --- warehouses and docks.  Cover is either full (2 m or more) or half (about 1.1 m: crouch and fire over) ------
@@ -788,31 +858,39 @@ def warehouse(rng, w=36.0, d=24.0, high=6.0, skin=None):
 
 
 def rack(rng, length=8.0, high=3.0):
-    """Loaded pallet racking along x: full cover."""
+    """Pallet racking along x loaded with the game's boxes: full cover."""
     p = Piece()
     x0, x1 = -length / 2, length / 2
     for x in np.arange(x0, x1 + 0.01, length / max(1, round(length / 2.7))):
         for z in (-0.55, 0.55):
             p.box(x - 0.05, z - 0.05, x + 0.05, z + 0.05, 0, high, STEEL, solid=False)
     for y in (0.0, 1.05, 2.1):
+        if y:
+            p.box(x0, -0.55, x1, 0.55, y - 0.07, y, PLANKS[0], solid=False, bottom=True)
         x = x0 + 0.1
         while x < x1 - 0.7:
-            wide = min(rng.uniform(0.8, 1.3), x1 - 0.1 - x)
-            p.box(x, -0.5, x + wide, 0.5, y, min(y + rng.uniform(0.85, 1.0), high), CRATE, scale=(1.0, 1.0),
-                  solid=False)
+            wide = min(rng.uniform(0.85, 1.25), x1 - 0.1 - x)
+            tall = min(rng.uniform(0.75, 0.95), high - y)
+            if rng.random() < 0.7:
+                _stamp(p, 'game_box', x + wide / 2, y, rng.uniform(-0.06, 0.06), rng.uniform(-0.05, 0.05),
+                       (wide, tall / 0.5, 0.95))
+            else:
+                _stamp(p, 'game_weapon_crate', x + wide / 2, y, rng.uniform(-0.06, 0.06), 0.0,
+                       (wide / 1.97, tall / 0.98, 1.0))
             x += wide + 0.05
     p.block(x0, -0.6, x1, 0.6, 0, high)
     return p
 
 
 def crate_row(rng, length=3.0):
-    """Waist-high crates along x: half cover."""
+    """Waist-high arms crates along x: half cover."""
     p = Piece()
-    x = -length / 2
-    while x < length / 2 - 0.3:
-        wide = min(rng.uniform(0.9, 1.2), length / 2 - x)
-        p.box(x, -0.45, x + wide, 0.45, 0, HALF, CRATE, scale=(1.1, 1.1), solid=False)
-        x += wide
+    many = max(1, round(length / 1.6))
+    wide = length / many
+    for i in range(many):
+        x = -length / 2 + wide * (i + 0.5)
+        _stamp(p, 'game_weapon_crate', x, 0.0, rng.uniform(-0.04, 0.04), rng.choice((0.0, math.pi)),
+               (wide / 1.97, HALF / 0.98, 0.92))
     p.block(-length / 2, -0.45, length / 2, 0.45, 0, HALF)
     return p
 
@@ -833,8 +911,7 @@ def stack(rng, high=2, wide=1):
         x = (i - (wide - 1) / 2) * 2.45
         tiers = high if i == 0 else rng.randint(1, high)
         for k in range(tiers):
-            p.box(x - 1.2, -3.0, x + 1.2, 3.0, k * 2.55, k * 2.55 + 2.5, rng.choice(CONTAINERS),
-                  scale=(6.0, 5.0), solid=False)
+            _container(p, x - 1.2, -3.0, x + 1.2, 3.0, k * 2.55, 2.5, rng.choice(CONTAINERS))
         p.block(x - 1.2, -3.0, x + 1.2, 3.0, 0, tiers * 2.55)
     return p
 
@@ -843,9 +920,17 @@ def open_box(rng):
     """A container with both end doors off: walk through it along z."""
     p = Piece()
     skin = rng.choice(CONTAINERS)
-    for x in (-1.2, 1.08):
-        p.box(x, -3.0, x + 0.12, 3.0, 0, 2.5, skin, scale=(6.0, 5.0))
-    p.box(-1.2, -3.0, 1.2, 3.0, 2.5, 2.6, skin, scale=(6.0, 5.0), solid=False, bottom=True)
+    m = p.mesh(skin)
+    for x0, x1 in ((-1.2, -1.08), (1.08, 1.2)):
+        _container(p, x0, -3.0, x1, 3.0, 0.0, 2.5, skin, ends=(False, False))
+        for z, sign in ((-3.0, -1), (3.0, 1)):                        # the thickness of the wall at the doorway
+            m.poly([(x0, 0, z), (x1, 0, z), (x1, 2.5, z), (x0, 2.5, z)],
+                   [(.53, .99), (.51, .99), (.51, .51), (.53, .51)] if sign > 0 else
+                   [(.51, .99), (.53, .99), (.53, .51), (.51, .51)], (0, 0, sign))
+        p.block(x0, -3.0, x1, 3.0, 0, 2.5)
+    _container(p, -1.2, -3.0, 1.2, 3.0, 2.5, 0.1, skin)
+    m.poly([(-1.2, 2.5, -3.0), (1.2, 2.5, -3.0), (1.2, 2.5, 3.0), (-1.2, 2.5, 3.0)],
+           [(.504, .51), (.996, .51), (.996, .99), (.504, .99)], (0, -1, 0))
     return p
 
 
@@ -880,8 +965,7 @@ def ship(rng, length=70.0, beam=13.0):
     while z < half - 16:
         for x in (-3.7, -1.23, 1.23, 3.7):
             for k in range(rng.randint(0, 2)):
-                p.box(x - 1.2, z, x + 1.2, z + 6.0, 5.0 + k * 2.55, 7.5 + k * 2.55, rng.choice(CONTAINERS),
-                      scale=(6.0, 5.0), solid=False)
+                _container(p, x - 1.2, z, x + 1.2, z + 6.0, 5.0 + k * 2.55, 2.5, rng.choice(CONTAINERS))
         z += 6.4
     return p
 
@@ -1073,7 +1157,7 @@ def perch(rng, many=2, panel=None):
     x0 = -wide / 2
     for i in range(many):
         x = x0 + i * 2.45
-        p.box(x + 0.02, -3.0, x + 2.43, 3.0, 0, high - 0.05, rng.choice(CONTAINERS), scale=(6.0, 5.0), solid=False)
+        _container(p, x + 0.02, -3.0, x + 2.43, 3.0, 0.0, high - 0.05, rng.choice(CONTAINERS))
     p.block(x0, -3.0, -x0, 3.0, 0, high - 0.05)
     run = max(1, round(high / RISE)) * GOING
     steps = stairs(rng, high, 1.6, panel='steel').place(x0 - run, 0.0, 0.0, math.pi / 2)
@@ -1100,7 +1184,7 @@ CATALOGUE = {
     'ruins': [ruin, column, logstack, stump],
     'rocks': [boulder, rock_cluster, pebbles],
     'plants': [jungle_tree, palm, banana, bush, grass_tuft, log],
-    'props': [crates, drums, tyres, pallets, table, woodpile, washing, campfire],
+    'props': [crates, stash_crate, drums, tyres, pallets, table, woodpile, washing, campfire],
     'vehicles': [pickup, truck],
 }
 ASSETS = {f.__name__: f for group in CATALOGUE.values() for f in group}

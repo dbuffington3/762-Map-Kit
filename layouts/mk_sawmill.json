@@ -1,8 +1,8 @@
 {
- "name": "mk_logging",
+ "name": "mk_sawmill",
  "seed": 15,
  "size": 96,
- "title": "Logging Camp",
+ "title": "Sawmill",
  "description": "Stacked timber makes lanes between the sawyers' huts. Visibility ends at the next pile.",
  "game": {
   "id": "MkLogging",

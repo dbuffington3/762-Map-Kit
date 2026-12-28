@@ -3,7 +3,7 @@
  "name": "mk_harbor",
  "seed": 83,
  "size": 300,
- "title": "Harbour Seven",
+ "title": "Harbor",
  "game": {
   "id": "MkHarbor",
   "battle": true

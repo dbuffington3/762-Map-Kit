@@ -396,6 +396,79 @@ Cover: Walked over.
 The game's own model (level Olvidad), read from your copy.
 Cover: Walked over.
 
+## Alley and wall dressing
+
+From `kit/urban_props_alley.py`. Blank side walls, back walls and alleys look unfinished; one entry dresses a stretch.
+
+### `dressed_wall`
+Options: `length` (10), `height` (3.0, the wall's top), `paint` (1), `ground` (1), `services` (true). 0 turns a part
+off, 2 crowds it. Graffiti, bills, painted adverts and fallen render on the wall; pipes, cables, meters or a vent;
+bags, bins, crates, pallets or a skip at its foot, never more than 1.3 m out. Put `at` on the wall face, at the
+middle of the stretch, with `yaw` so that +z points away from the wall (0 = the wall looks north, 90 = east,
+180 = south, 270 = west).
+
+```json
+{"asset": "dressed_wall", "at": [12, -8.5], "yaw": 90, "options": {"length": 9, "height": 3}}
+```
+
+For both sides of an alley let the kit write the entries (centre line from, to, wall-to-wall width):
+
+```python
+import urban_props_alley as alley
+layout['place'] += alley.dress_alley((-20, 4), (6, 4), 3.4, seed=5)
+```
+
+Rules: do not put it across a door or a window (it does not know where they are); leave ground clutter off
+(`"ground": 0`) where an alley is under 3 m wide, then run `python kit/urban_check.py --layout`.
+
+### Single pieces
+
+| Piece | Options | What | Walking |
+|---|---|---|---|
+| `graffiti` | `n` (0-7), `width`, `y` | spray paint or brush lettering | free |
+| `wall_advert` | `n` (0-7), `width`, `y` | faded painted advert | free |
+| `wall_bills` | `n` (0-3), `width`, `y` | pasted and torn bills | free |
+| `wall_patch` | `n` (0-3), `width`, `y` | fallen render, brick showing | free |
+| `wall_pipes`, `meter_bank`, `cable_run`, `vent_duct` | `high`, `count`, `length`/`y` | services | free |
+| `skip` | `colour` green/blue/rust, `lid` shut/open/half | wheeled steel container, 2 x 1.25 x 1.2 m | half cover |
+| `dumpster` | `open` | the game's own lidded bin | half cover |
+| `bin_cluster` | `count` | the game's dustbins and drums | stops |
+| `bin_bags`, `litter` | `count`, `radius` | refuse on the ground | free |
+| `pallet_lean` | `count` | pallets stood against a wall | free |
+
+The paint, bills and patches are `decal` pieces: cut-out pictures written the way the shipped levels write wire
+fences (`ONEBIT`, `Transparent`) and left out of the physics, so they stop neither men nor bullets.  Not yet looked
+at in the game.
+
+Signs: two houses of one map never carry the same shop sign; a second use, even one a layout names, is swapped for
+the least used one (the fuel company's excepted).  `python kit/urban_check.py --text` lists any lettering that would
+read backwards.
+
+## The game's own models
+
+Also placeable by name, read from your copy at build time: `game_car_sedan`, `game_car_hatch`,
+`game_car_hatch_red`, `game_car_hatch_blue`, `game_car_coupe`, `game_police_car`, `game_jeep`, `game_barrel`,
+`game_wood_barrel`, `game_box`, `game_box_small`, `game_crate_open`, `game_weapon_crate`, `game_ammo_box`,
+`game_cargo_crate`, `game_cargo_bin`, `game_sandbags`, `game_container`, `game_container_rust`, `game_wagon` (a
+22 m passenger railcar). The vehicles `hilux`, `ural`, `uaz`, `gaz`, `benz`, `chevi`, `willys`, `unimog` and the
+rest of `gamevehicles.MODELS` are the game's too.
+
+Several of the kit's own names are now built from them: `burnt_car` and `car_stack` (cars in their wrecked skins),
+`pickup`, `truck`, `crates`, `crate_row`, `rack`, `drums`, `bench`, `street_lamp`, `dumpster`, `street_cart`.
+`bus`, `wagon`, `tyres`, `sandbags` and the shipping containers use the game's wheel, container and sandbag
+pictures, mapped as the game maps them.
+
+## Comparing with the game
+
+```
+python kit/urban_compare.py --dump before.pkl          # before you change anything
+blender --background --factory-startup --python kit/urban_compare.py -- <out dir> --before before.pkl
+```
+
+One sheet per class (before, yours, the game's: one camera, one light, one scale) and `model_metrics.md`: triangles,
+texels per metre, brightness, saturation and wear, with marks against the game's piece. Silhouette is judged by
+eye. The sheets show the game's art: keep them out of the repository.
+
 ## Arranging a square
 
 A centrepiece (`fountain_grand` or `plaza_monument`) on a `rosette`, curved benches round it, walks to the sides,

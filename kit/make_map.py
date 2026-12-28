@@ -7,6 +7,9 @@ moon and lamp light in Blender, pack.  --view copies the level in and opens the 
 (remove the copies with --remove).  The game must not be running.
 """
 import argparse
+import contextlib
+import tempfile
+import time
 import glob
 import hashlib
 import json
@@ -17,6 +20,29 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(HERE, '..', 'scripts')
+
+
+@contextlib.contextmanager
+def game_lock(game):
+    """One builder at a time may run the game's level compiler or write into the game; builds can run side by side
+    up to that point.  The lock goes away by itself if its holder dies."""
+    key = hashlib.md5(os.path.normcase(os.path.abspath(game)).encode()).hexdigest()[:8]
+    with open(os.path.join(tempfile.gettempdir(), 'mapkit_%s.lock' % key), 'a+b') as f:
+        if os.name == 'nt':
+            import msvcrt
+            while True:
+                try:
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(1)
+        try:
+            yield
+        finally:
+            if os.name == 'nt':
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def run(command, show=None):
@@ -93,18 +119,44 @@ class Installed:
                 held.update(k.lower() for k in record if '/' in k)
         return held
 
+    def records(self):
+        """{record path: record} of the other maps installed by the kit."""
+        found = {}
+        for path in glob.glob(os.path.join(glob.escape(self.game), 'mapkit_*.json')):
+            if os.path.normcase(path) == os.path.normcase(self.path):
+                continue
+            with open(path, encoding='utf-8') as f:
+                record = json.load(f)
+            if isinstance(record, dict):
+                found[path] = record
+        return found
+
     def add(self, files):
         """files: {path inside the game folder: bytes}"""
-        held = self.others()
+        others = self.records()
+        ours = {}                                    # file -> the contents some map of the kit installed
+        for record in others.values():
+            for k, v in record.items():
+                if '/' in k:
+                    ours.setdefault(k.lower(), set()).add(v)
         blocked = [rel for rel in files if os.path.exists(os.path.join(self.game, rel))
                    and self.record.get(rel) != digest(os.path.join(self.game, rel))
-                   and not (rel.lower() in held and digest(os.path.join(self.game, rel))
+                   and digest(os.path.join(self.game, rel)) not in ours.get(rel.lower(), ())
+                   # an identical file another map already put there is shared, whatever its record says
+                   and not (rel.lower() in ours and digest(os.path.join(self.game, rel))
                             == hashlib.md5(files[rel]).hexdigest())]
         if blocked:
             raise SystemExit('these exist and were not put there by the kit (or changed since); nothing was changed:\n  '
                              + '\n  '.join(blocked))
         self.record.update({rel: hashlib.md5(data).hexdigest() for rel, data in files.items()})
         self.save()                                             # first, so a partial copy is still known
+        new = {rel.lower(): hashlib.md5(data).hexdigest() for rel, data in files.items()}
+        for path, record in others.items():                     # shared files now hold this map's version
+            changed = {k: new[k.lower()] for k, v in record.items() if k.lower() in new and v != new[k.lower()]}
+            if changed:
+                record.update(changed)
+                with open(path, 'w', encoding='utf-8') as f:
+                    json.dump(record, f, indent=1)
         for rel, data in files.items():
             os.makedirs(os.path.dirname(os.path.join(self.game, rel)), exist_ok=True)
             with open(os.path.join(self.game, rel), 'wb') as f:
@@ -199,6 +251,7 @@ def main():
     ap.add_argument('--mesh', help='build from this .glb (and its .mesh.json) instead of the layout\'s own geometry')
     ap.add_argument('--save-mesh', action='store_true', help='copy the geometry to meshes\\<name>.glb for editing')
     args = ap.parse_args()
+    import safehouse
     import settings
     args.game = settings.need(args.game, 'game')
     with open(args.layout, encoding='utf-8') as f:
@@ -232,8 +285,9 @@ def main():
         print('saved meshes\\%s.glb' % name)
     print('light map layout');    run([sys.executable, os.path.join(HERE, 'lightmap.py'), src])
     print('compile')
-    run(['pwsh', '-NoProfile', '-File', os.path.join(SCRIPTS, 'compile_level.ps1'), '-Game', args.game,
-         '-Source', src, '-Out', out, '-TimeoutSeconds', '5400'], show=['rror'])     # large maps are slow
+    with game_lock(args.game):
+        run(['pwsh', '-NoProfile', '-File', os.path.join(SCRIPTS, 'compile_level.ps1'), '-Game', args.game,
+             '-Source', src, '-Out', out, '-TimeoutSeconds', '5400'], show=['rror'])     # large maps are slow
     print('bake')
     run([blender(), '--background', '--factory-startup', '--python', os.path.join(HERE, 'bake.py'), '--', src, out],
         show=['baked', 'Error'])
@@ -250,6 +304,10 @@ def main():
             files['Data/Media/%s/%s' % (name, os.path.basename(path))] = read(path)
         for path in glob.glob(os.path.join(glob.escape(work), 'textures', '*')):   # a ported level's own textures
             files['Data/Media/%s' % os.path.basename(path)] = read(path)
+        for box in {i['options']['box'].upper() for i in layout.get('place', [])
+                    if i['asset'] == 'stash_crate' and i.get('options', {}).get('box')}:      # empty to start with
+            files['Data/SHOPINI/%s.INI' % box] = b'Name  "Crate"\r\nType  1 \r\nEND\r\n'
+        files.update(safehouse.shop_files(layout, args.game))
         game = layout.get('game', {})
         pos = None if game.get('battle') else (args.sector or game.get('world'))
         if args.install and (pos or game.get('battle')):
@@ -264,9 +322,10 @@ def main():
             stem = sector_stem(name, game.get('battle'))
             files['Data/WorldINI/Sectors/%s.ini' % stem] = ini
             files['Data/WorldINI/Sectors/%s.ini.places' % stem] = places
-        installed.add(files)
-        if game.get('battle'):
-            rename_battle_files(args.game, name)                # clears files under the old name
+        with game_lock(args.game):
+            installed.add(files)
+            if game.get('battle'):
+                rename_battle_files(args.game, name)            # clears files under the old name
         print('copied %d files into the game' % len(files))
     if args.view:
         run(['pwsh', '-NoProfile', '-File', os.path.join(SCRIPTS, 'view_level.ps1'), '-Game', args.game, '-Level', name,

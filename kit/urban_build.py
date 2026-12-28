@@ -11,6 +11,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import urban_prefabs                      # noqa: F401  (registers the prefabs)
+import zlib
+
 import urban_textures
 import build
 
@@ -19,6 +21,15 @@ def main(layout_path, work, edited=None):
     build.build(layout_path, work, edited)
     with open(layout_path, encoding='utf-8') as f:
         layout = json.load(f)
+    import urban_textures_art
+    urban_textures_art.DIRT = int(layout.get('dirt', 1))            # before any texture is painted
+    urban_textures_art.VARY = 'set%d' % (zlib.crc32(layout.get('name', '').encode()) % 6) \
+        if layout.get('game', {}).get('battle') else None
+    dirt = urban_textures_art.DIRT
+    for key, suffix in (('signs', '_%s_d%d' % (urban_textures_art.VARY or 'own', dirt)), ('graffiti', '_d%d' % dirt)):
+        old, new = urban_textures.NAMES[key], urban_textures.NAMES[key].split('~')[0] + suffix
+        urban_textures.MAKERS[new] = urban_textures.textures.MAKERS[new] = urban_textures.MAKERS[old]
+        urban_textures.NAMES[key] = new
     named = [r.get('surface') for r in layout.get('roads', [])] + layout.get('blend_textures', []) \
         + layout.get('hill_textures', [])
     for name in sorted(set(named) & set(urban_textures.MAKERS)):

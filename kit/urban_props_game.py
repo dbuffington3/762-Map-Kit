@@ -13,6 +13,7 @@ import numpy as np
 import azp
 import gamemodels
 import gamevehicles
+import geom
 import maps
 import settings
 from geom import Piece
@@ -36,6 +37,28 @@ MODELS = {
     'game_basket': ('Olvidad', 477, False),
     'game_pot': ('CoCaplant', 2004, False),
     'game_bell': ('Olvidad', 1077, False),
+    # parked cars (their window glass comes with them)
+    'game_car_sedan': ('Artrigo', 'EO106car_03_2SHARED', True),
+    'game_car_hatch': ('Artrigo', 'EO337car_01_3SHARED', True),
+    'game_car_hatch_red': ('Artrigo', 'EO441car_01_1SHARED', True),
+    'game_car_hatch_blue': ('Artrigo', 'EO1007car_01_2SHARED', True),
+    'game_car_coupe': ('Artrigo', 'EO338car_02_2SHARED', True),
+    'game_police_car': ('Kampesino', 'EO111Police_Car_01SHARED', True),
+    'game_jeep': ('Artrigo', 'EO1009gaz-69SHARED', True),
+    # containers, barrels, boxes
+    'game_barrel': ('Artrigo', 'EO1423i_barrel_001SHARED', True),
+    'game_wood_barrel': ('CiudadDeOro', 'EO780s_wood_barrel_03SHARED', True),
+    'game_box': ('Artrigo', 'EO1427i_box_001SHARED', True),
+    'game_box_small': ('Artrigo', 'EO1327i_box_005SHARED', False),
+    'game_crate_open': ('Artrigo', 'EO1325yashik03', False),
+    'game_weapon_crate': ('CiudadDeOro', 'EO489m_outobjects_weaponcrate_002SHARED', True),
+    'game_ammo_box': ('Artrigo', 'EO9amunnitiou_crate_2', False),
+    'game_cargo_crate': ('Artrigo', 'EO152Object02', True),
+    'game_sandbags': ('CoCaplant', 'EO504Cylinder02', True),
+    'game_cargo_bin': ('Artrigo', 'EO1453Box02', True),
+    'game_container': ('CiudadDeOro', 'EO290Box01', True),
+    'game_container_rust': ('CiudadDeOro', 'EO32Box01', True),
+    'game_wagon': ('Artrigo', 'EO228Box1231', True),
 }
 POSTS = ('game_lamp', 'game_lamp_arm')          # only the post stops anyone, not the reach of the arm
 
@@ -50,7 +73,8 @@ def _media():
 
 @functools.lru_cache(maxsize=None)
 def _level(name):
-    """(geometry bytes, {record name: (prefix, mesh)}) of one shipped level."""
+    """(geometry bytes, {record name: (prefix, mesh)}) of one shipped level.  A breakable prop's mesh carries
+    its later (broken) frames under 'frames'."""
     base = os.path.join(_media(), name)
     a = azp.Azp(base + '.azp')
     text = a.read(next(e for e in a.entries if e[0].upper() == 'INDEX.S3P')).decode('cp1251', 'replace')
@@ -63,7 +87,7 @@ def _level(name):
             continue
         prefix, files, _, record = found.groups()
         own = [next(meshes) for _ in files.split()]         # the first frame is the unbroken one
-        records[record] = (prefix, own[0])
+        records[record] = (prefix, dict(own[0], frames=own[1:]))
     return data, records
 
 
@@ -76,8 +100,28 @@ def _transform(prefix):
     return m[:3, :3] / np.linalg.norm(m[:3, :3], axis=1)[:, None], m[3, :3]
 
 
+def _number(record):
+    found = re.match(r'EO(\d+)', record)
+    return found and found[1]
+
+
+def _split(data, mesh, wreck=None):
+    """[(texture, faces)] of one level mesh, one per material.  Breakable props carry their wrecked skin as a
+    second set of faces in the same mesh ("..._broken"): left out, so the thing stands whole."""
+    faces = gamemodels.triangles(data, mesh)
+    names = [n.replace('\\', '/').split('/')[-1].rsplit('.', 1)[0].lower() for n in gamemodels._materials(data, mesh)]
+    if len(names) < 2:
+        return [(names[0] if names else mesh['textures'][0].lower().rsplit('.', 1)[0], faces)]
+    of_face = np.frombuffer(data, '<u4', len(faces), mesh['ao'])
+    out = [(t, [f for f, k in zip(faces, of_face) if k == i]) for i, t in enumerate(names)]
+    if wreck:                                   # the last frame: what is left of either set
+        return [(t, f) for t, f in out if f]
+    whole = [(t, f) for t, f in out if f and not t.endswith('broken')]
+    return whole or [(t, f) for t, f in out if f]
+
+
 @functools.lru_cache(maxsize=None)
-def read(name):
+def read(name, wreck=False):
     """[(texture, vertices Nx3, uvs Nx2, faces)] in the prop's own directions, feet at y = 0, centred."""
     level, what, _ = MODELS[name]
     data, records = _level(level)
@@ -86,21 +130,34 @@ def read(name):
                   if re.match(r'EO%d(\D|$)' % what, record) and not re.search(r'\b(DOOR|DESTRUCTIBLE|DO)\b', prefix)]
     else:
         wanted = [records[what]] if what in records else []
-    parts = []
+        # the panes of a car are a second object of the same number
+        wanted += [value for record, value in records.items()
+                   if wanted and _number(record) == _number(what) and 'glass' in record.lower() and not wreck]
+    parts, first = [], None
     for prefix, mesh in wanted:
+        if wreck and mesh['frames']:
+            mesh = mesh['frames'][-1]                   # what is left standing after it burns
         verts = np.array(gamemodels.vertices(data, mesh), float)
         placed = _transform(prefix)
         if placed:
             turn, at = placed
-            verts = (verts - at) @ np.linalg.inv(turn)
+            first = first or (turn, at)
+            verts = (verts - first[1]) @ np.linalg.inv(first[0])
         offset = gamemodels._uv_offset(data, mesh)
         if offset is None:
             uvs = np.zeros((mesh['nv'], 2))
         else:
             raw = np.frombuffer(data, np.uint8, mesh['nv'] * mesh['stride'], mesh['vo']).reshape(mesh['nv'], -1)
             uvs = raw[:, offset:offset + 8].copy().view('<f4').astype(float)
-        texture = mesh['textures'][0].replace('\\', '/').split('/')[-1].rsplit('.', 1)[0].lower()
-        parts.append((texture, verts, uvs, gamemodels.triangles(data, mesh)))
+        for texture, faces in _split(data, mesh, wreck):
+            if wreck:                               # what is gone from the wreck is shrunk to nothing
+                faces = [f for f in faces
+                         if np.linalg.norm(np.cross(verts[f[1]] - verts[f[0]], verts[f[2]] - verts[f[0]])) > 1e-4]
+                if not faces:
+                    continue
+            used = sorted({int(i) for f in faces for i in f})
+            index = {v: k for k, v in enumerate(used)}
+            parts.append((texture, verts[used], uvs[used], [tuple(index[int(i)] for i in f) for f in faces]))
     if not parts:
         raise SystemExit('%s: nothing found for %s in %s (a different game version?)' % (name, what, level))
     every = np.concatenate([v for _, v, _, _ in parts])
@@ -135,6 +192,20 @@ def prop(name):
     build.__name__ = name
     build.__doc__ = "The game's own model (level %s), read from your copy." % MODELS[name][0]
     return build
+
+
+def stamp(p, name, x=0.0, y=0.0, z=0.0, yaw=0.0, scale=(1.0, 1.0, 1.0), wreck=False, level=1):
+    """Put a game model into the piece p: yaw in radians, scale (x, y, z) before turning.  wreck: the burnt-out
+    skin of a breakable car.  Draws only; the caller blocks what it must."""
+    sx, sy, sz = scale
+    for texture, verts, uvs, faces in read(name, wreck):
+        mesh = p.mesh(texture, level, 'trim')
+        base = len(mesh.verts)
+        for v in verts:
+            a, b = geom.turn(float(v[0]) * sx, float(v[2]) * sz, yaw)
+            mesh.verts.append((a + x, float(v[1]) * sy + y, b + z))
+        mesh.uvs += [tuple(map(float, t)) for t in uvs]
+        mesh.faces += [tuple(int(i) + base for i in f) for f in faces]
 
 
 PROPS = {name: prop(name) for name in MODELS}

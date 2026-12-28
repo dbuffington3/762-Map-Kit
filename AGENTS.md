@@ -65,6 +65,10 @@ For a new map from a layout file (geometry, lighting, walking grid in one comman
 
 Section 11 is the open work.
 
+For the map kit's own routes, read the matching guide in `docs/`: [AGENT-TOWN.md](docs/AGENT-TOWN.md) (town maps,
+many at once), [AGENT-TEAM.md](docs/AGENT-TEAM.md) (subagent prompts and tools to install),
+[AGENT-CHECKING.md](docs/AGENT-CHECKING.md) (testing in the game).
+
 ## 2. Requirements
 
 | Item | Detail |

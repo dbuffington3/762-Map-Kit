@@ -59,7 +59,7 @@ def add_culled(piece):
             for loop in face.loop_indices:
                 u, v = mesh.uvs[data.loops[loop].vertex_index]
                 layer.data[loop].uv = (u, 1.0 - v)
-        mat = material(texture, kind == 'leaf')
+        mat = material(texture, kind in ('leaf', 'decal', 'blend'))
         one_sided(mat)
         data.materials.append(mat)
         bpy.context.collection.objects.link(bpy.data.objects.new(texture, data))

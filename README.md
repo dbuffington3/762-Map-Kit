@@ -27,12 +27,19 @@ The maps in [`layouts/`](layouts/):
 | Layout | Map | Kind | Size | Played |
 |---|---|---|---|---|
 | `village.json` | River Village | town with a character and a quest | 96 m | yes, arrival to reward |
-| `mk_ravine.json` | Ravine Road | battle map | 200 m | yes |
+| `mk_gorge.json` | Ravine Road | battle map | 200 m | yes |
 | `mk_depot.json` | Depot Nine | battle map | 400 m | yes |
 | `mk_harbor.json` | Harbour Seven | battle map | 300 m | yes |
 | `mk_deaddrop.json`, `mk_deadlite.json` | Dead Drop, full and light | battle map | 180 m | visited |
 | `mk_terraces.json` | Coffee Terraces | battle map | 96 m | loaded by an ambush |
-| `mk_riverbed.json`, `mk_mission.json`, `mk_logging.json`, `mk_quarry.json` | four more | battle map | 96 m | level viewer only |
+| `mk_ford.json`, `mk_mission.json`, `mk_sawmill.json`, `mk_quarry.json` | four more | battle map | 96 m | level viewer only |
+
+**Town maps** (`mk_<name>.json`, about 50 more layouts): blank battle maps of city districts and places, with no
+characters or quests, built with the route in [docs/AGENT-TOWN.md](docs/AGENT-TOWN.md). Boulevard has been looked
+at in the level viewer and Market has been loaded by an ambush; the rest have not been seen in the game. The
+offline check still finds unreachable points or corners without a turn point on several of the maps with cliffs or
+water: The Steps, Sugar Mill, The Mines, Broken Bridge, Antenna Hill, University, Fish Docks, Building Site,
+Ravine, Dam, Mangroves and Lighthouse.
 
 The four 96 m maps are too small and flat next to the game's own (see [docs/STYLE.md](docs/STYLE.md)).
 
@@ -59,6 +66,8 @@ The four 96 m maps are too small and flat next to the game's own (see [docs/STYL
   The game ends a battle only when no character on the map is hostile, wounded and hidden ones included.
 - A friendly person put on the map in the middle of a fight can come in hostile.
 - A destroyed object leaves its shadow behind.
+- The log shows a script error while saving (`_GetSaveData`, a temporary file cannot be made); the save still loads.
+- Some town maps with cliffs or water keep a few spots that cannot be walked to, or corners without a fast turn.
 
 ### Not tested yet
 
@@ -80,7 +89,7 @@ The four 96 m maps are too small and flat next to the game's own (see [docs/STYL
 ## What you need
 
 - Windows, and your own copy of 7.62 Hard Life. Developed against version RU_1.11, build 285.
-- Python 3 (64-bit) with numpy: `python -m pip install numpy`
+- Python 3 (64-bit) with numpy and Pillow: `python -m pip install numpy pillow`
 - **PowerShell 7** (`pwsh`). The Windows PowerShell 5 that comes with Windows is not enough:
   `winget install Microsoft.PowerShell`, then open a new terminal and run the commands there
 - Blender, for the light baking. It is looked for under `C:\Program Files\Blender Foundation`; otherwise set
@@ -177,8 +186,8 @@ Then **start a new game**.
 `quest.py` rebuilds the script whole, so it must be given **every** map that should be in the game, in one call.
 
 ```powershell
-$maps = 'layouts\village.json', 'layouts\mk_riverbed.json', 'layouts\mk_ravine.json',
-        'layouts\mk_mission.json', 'layouts\mk_terraces.json', 'layouts\mk_logging.json',
+$maps = 'layouts\village.json', 'layouts\mk_ford.json', 'layouts\mk_gorge.json',
+        'layouts\mk_mission.json', 'layouts\mk_terraces.json', 'layouts\mk_sawmill.json',
         'layouts\mk_quarry.json'
 foreach ($m in $maps) {
     python kit\make_map.py $m --install
@@ -340,6 +349,11 @@ The ready-made example: [River Village](examples/river-village/README.md), one z
 | [docs/AGENT-MAPS.md](docs/AGENT-MAPS.md) | getting an agent to build a map: the steps in order, sample prompts |
 | [docs/AGENT-DESIGN.md](docs/AGENT-DESIGN.md) | making a map look and play right |
 | [docs/AGENT-CHECKING.md](docs/AGENT-CHECKING.md) | offline checks, in-game test order, pitfalls, packaging |
+| [docs/AGENT-TOWN.md](docs/AGENT-TOWN.md) | town maps from street plans, building many at once, sharing a town without its story |
+| [docs/AGENT-TEAM.md](docs/AGENT-TEAM.md) | splitting the work among subagents: prompts, ownership rules, tools to install |
+| [docs/ART-DIRECTION.md](docs/ART-DIRECTION.md) | signs, graffiti, dirt and how to judge textures |
+| [docs/WORLDMAP.md](docs/WORLDMAP.md) | your own world map |
+| [docs/CHARACTERS.md](docs/CHARACTERS.md) | clothing, faces and faction uniforms |
 | [docs/AGENT-STORY.md](docs/AGENT-STORY.md) | characters, dialogue, quests, squads, hiring, inventories |
 | [docs/AGENT-SCRIPTS.md](docs/AGENT-SCRIPTS.md) | timed events, scripted deaths, popups, exits, New Game, Lua |
 | [examples/story-town](examples/story-town/README.md) | a small scripted story to copy (the example itself has not been played) |

@@ -22,6 +22,8 @@ import numpy as np
 
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import assets
+import urban_textures
+from urban_textures_art import map_sign
 import geom
 from geom import Piece
 from urban_textures import PAINT, SIGNS, T, sign_uv
@@ -33,11 +35,28 @@ COLOURS = [c for c in PAINT]
 
 
 # =============================================================================================== helpers
+def _upper(tex):
+    """The picture for a plaster wall above 3 m; any other texture as it is."""
+    if tex.startswith('wall_stone@mku_pl_') and not tex.endswith('_up'):
+        return (tex[:-2] if tex.endswith('_b') else tex) + '_up'
+    return tex
+
+
 def _box(p, x0, z0, x1, z1, y0, y1, tex, kind='solid', level=1, solid=None, base=0.0, scale=(3.0, 3.0),
          top=None, bottom=False, lid=True):
     """A box whose texture is measured from `base`, so storeys line up.  Only 'solid' boxes block walking
     unless `solid` says otherwise."""
     if x1 - x0 < 0.01 or z1 - z0 < 0.01 or y1 - y0 < 0.01:
+        return
+    above = _upper(tex)
+    if above != tex and y1 - base > 3.05:                  # plaster: the dirty foot belongs to the ground only
+        cut = base + 3.0
+        if y0 < cut - 0.01:
+            _box(p, x0, z0, x1, z1, y0, cut, tex, kind, level, False, base, scale, top, bottom, lid=False)
+        _box(p, x0, z0, x1, z1, max(y0, cut), y1, above, kind, level, False, base, scale, top,
+             bottom and y0 >= cut, lid)
+        if solid if solid is not None else kind == 'solid':
+            p.block(x0, z0, x1, z1, y0, y1)
         return
     su, sv = scale
     m = p.mesh(tex, level, kind)
@@ -76,7 +95,7 @@ def _flat(p, x0, z0, x1, z1, y, tex, level=1, kind='solid', scale=2.0, up=1):
     p.mesh(tex, level, kind).poly(q, [(v[0] / scale, v[2] / scale) for v in q], (0, up, 0))
 
 
-def _panel(p, n, x, z, y0, y1, width, tex, uv=(0, 0, 1, 1), level=1, off=0.025):
+def _panel(p, n, x, z, y0, y1, width, tex, uv=(0, 0, 1, 1), level=1, off=0.025, kind='trim'):
     """A picture on a wall face.  n: the way the wall looks (x, z); (x, z): the middle of the picture on the
     face.  Drawn the right way round for someone looking at it."""
     nx, nz = n
@@ -85,11 +104,11 @@ def _panel(p, n, x, z, y0, y1, width, tex, uv=(0, 0, 1, 1), level=1, off=0.025):
     cx, cz, h = x + nx * off, z + nz * off, width / 2
     q = [(cx - rx * h, y0, cz - rz * h), (cx + rx * h, y0, cz + rz * h), (cx + rx * h, y1, cz + rz * h),
          (cx - rx * h, y1, cz - rz * h)]
-    p.mesh(tex, level, 'trim').poly(q, [(u0, v1), (u1, v1), (u1, v0), (u0, v0)], (nx, 0, nz))
+    p.mesh(tex, level, kind).poly(q, [(u0, v1), (u1, v1), (u1, v0), (u0, v0)], (nx, 0, nz))
 
 
 def _sign(p, n, x, z, y, name, width=3.2, level=1):
-    _panel(p, n, x, z, y, y + width / 4.0, width, T('signs'), sign_uv(name), level, off=0.06)
+    _panel(p, n, x, z, y, y + width / 4.0, width, T('signs'), sign_uv(map_sign(p, name)), level, off=0.06)
 
 
 def _wall(p, axis, at, a, b, openings, high, skin, base=0.0, level=1, scale=(3.0, 3.0)):
@@ -172,7 +191,7 @@ def _gable(p, x0, z0, x1, z1, top, rise, tiles, skin, over=0.3):
               tiles, level=2)
     for gx, sign in ((x0, -1), (x1, 1)):
         for out in (sign, -sign):
-            p.mesh(skin, 2, 'trim').poly([(gx, top, z0), (gx, top, z1), (gx, top + rise, mid)],
+            p.mesh(_upper(skin), 2, 'trim').poly([(gx, top, z0), (gx, top, z1), (gx, top + rise, mid)],
                                          [(0, 1), (2, 1), (1, 0.3)], (out, 0, 0))
 
 
@@ -239,18 +258,28 @@ def _parapet(p, rect, y, skin, high=1.0, gaps=None, level=1):
 
 
 def _facade(p, rect, y0, storeys, style, colour, level=2, front=None, kind='solid'):
-    """Upper storeys as painted walls, one texture repeat per 3 m bay and storey.  Scenery: blocks nothing."""
+    """Upper storeys as painted walls, one texture repeat per 3 m bay and storey; walls of two bays or more take the
+    6 x 6 m picture (two bays by two storeys, no two alike).  Scenery: blocks nothing."""
     x0, z0, x1, z1 = rect
     y1 = y0 + storeys * STOREY
     for side, a, b, at, axis, sign in (('front', x0, x1, z1, 2, 1), ('back', x0, x1, z0, 2, -1),
                                        ('left', z0, z1, x0, 0, -1), ('right', z0, z1, x1, 0, 1)):
-        tex = T('facade_%s_%s' % (front if front and side == 'front' else style, colour))
+        name = front if front and side == 'front' else style
         bays = max(1, round((b - a) / 3.0))
+        key, per = 'facade_%s_%s' % (name, colour), 1.0
+        if bays >= 2 and 'facade_wide_%s_%s' % (name, colour) in urban_textures.NAMES:
+            key, per = 'facade_wide_%s_%s' % (name, colour), 2.0
         q = [(a, y0, at), (b, y0, at), (b, y1, at), (a, y1, at)] if axis == 2 else \
             [(at, y0, a), (at, y0, b), (at, y1, b), (at, y1, a)]
         out = [0, 0, 0]
         out[axis] = sign
-        p.mesh(tex, level, kind).poly(q, [(0, 0), (bays, 0), (bays, -storeys), (0, -storeys)], out)
+        # an onlooker's left is at b on the front and left walls (the game's space is left-handed)
+        ua, ub = (bays, 0) if (axis == 2) == (sign > 0) else (0, bays)
+        slide = 1.0 if per == 2.0 and side in ('back', 'right') else 0.0        # not the same bay round the corner
+        floor = y0 / STOREY
+        p.mesh(T(key), level, kind).poly(q, [((ua + slide) / per, -floor / per), ((ub + slide) / per, -floor / per),
+                                             ((ub + slide) / per, -(floor + storeys) / per),
+                                             ((ua + slide) / per, -(floor + storeys) / per)], out)
 
 
 def _deck_area(p, x0, z0, x1, z1, y):
@@ -720,7 +749,7 @@ def gas_station(rng, w=8.0, d=5.5, colour='white', wear=None, sign=None):
             _panel(p, (s, 0), x + s * 0.3, mid, 0.95, 1.4, 0.5, T('paint_white'))
     _trim(p, x1 + 2.0, cz1 + 0.6, x1 + 2.3, cz1 + 0.9, 0, 5.0, T('iron'), solid=True)
     for s in (-1, 1):
-        _panel(p, (0, s), x1 + 2.15, cz1 + 0.75, 4.2, 5.0, 3.0, T('signs'), sign_uv(sign), 1, off=0.17 * 1.0)
+        _panel(p, (0, s), x1 + 2.15, cz1 + 0.75, 4.2, 5.0, 3.0, T('signs'), sign_uv(map_sign(p, sign)), 1, off=0.17 * 1.0)
     return p
 
 
@@ -743,7 +772,8 @@ def city_block(rng, w=9.0, d=10.0, storeys=3, colour=None, ground='shopfront', u
         _gable(p, x0, z0, x1, z1, top, 1.5, T('rooftile_old' if rng.random() < 0.5 else 'rooftile'), _skin(colour, 'worn'))
     else:
         _slab(p, rect, top, T('tar'), over=0.12)
-        for r in ((x0, z0, x1, z0 + 0.2), (x0, z1 - 0.2, x1, z1), (x0, z0, x0 + 0.2, z1), (x1 - 0.2, z0, x1, z1)):
+        for r in ((x0, z0, x1, z0 + 0.2), (x0, z1 - 0.2, x1, z1), (x0, z0 + 0.2, x0 + 0.2, z1 - 0.2),
+                  (x1 - 0.2, z0 + 0.2, x1, z1 - 0.2)):
             _trim(p, *r, top, top + 0.6, _skin(colour, 'worn'), 2)
     for k in range(signs):
         x = x0 + (k + 0.5) * w / max(signs, 1)
@@ -869,7 +899,25 @@ def market_stall(rng, cloth=None, wide=2.4):
     _quad(p, [(-h - 0.2, 2.5, 1.05), (h + 0.2, 2.5, 1.05), (h + 0.2, 2.1, -1.0), (-h - 0.2, 2.1, -1.0)],
           [(0, 1), (1.3, 1), (1.3, 0), (0, 0)], cloth)
     _box(p, -h + 0.1, 0.0, h - 0.1, 0.7, 0, 0.76, T('wood_bare'), scale=(1.5, 1.0))
-    _quad(p, [(-h + 0.15, 0.77, 0.65), (h - 0.15, 0.77, 0.65), (h - 0.15, 1.05, 0.05), (-h + 0.15, 1.05, 0.05)],
+    # the canvas hangs in points along the front, on rails; baskets, pots and boxes of the game's make the wares
+    n = max(4, int(wide / 0.4))
+    for i in range(n):
+        a, b = -h - 0.2 + (wide + 0.4) * i / n, -h - 0.2 + (wide + 0.4) * (i + 1) / n
+        _quad(p, [(a, 2.5, 1.05), (b, 2.5, 1.05), ((a + b) / 2, 2.26, 1.07)],
+              [(1.3 * i / n, 0.4), (1.3 * (i + 1) / n, 0.4), (1.3 * (i + 0.5) / n, 0.7)], cloth)
+    for z, y in ((0.8, 2.36), (-0.8, 2.08)):
+        _trim(p, -h, z - 0.03, h, z + 0.03, y, y + 0.06, T('wood_bare'))
+    for x in (-h, h):
+        p.tube([(x, 1.7, 0.8), (x, 2.3, 0.3)], [0.025, 0.025], T('wood_bare'), sides=4)
+    x = -h + 0.35
+    while x < h - 0.25:
+        name = rng.choice(('game_basket', 'game_pot', 'game_box_small', 'game_crate_open'))
+        scale = {'game_basket': 0.7, 'game_pot': 0.5, 'game_box_small': 0.6, 'game_crate_open': 0.75}[name]
+        assets._stamp(p, name, x, 0.76, 0.36 + rng.uniform(-0.1, 0.1), rng.uniform(-0.4, 0.4), (scale,) * 3)
+        x += 0.5
+    assets._stamp(p, 'game_crate_open', -h + 0.3, 0.0, 0.95, rng.uniform(-0.3, 0.3))
+    assets._stamp(p, 'game_basket', h - 0.3, 0.0, 0.95, rng.uniform(0, 3), (0.8,) * 3)
+    _quad(p, [(-h + 0.15, 0.78, 0.02), (h - 0.15, 0.78, 0.02), (h - 0.15, 1.12, -0.04), (-h + 0.15, 1.12, -0.04)],
           [(0, 0.5), (1, 0.5), (1, 0.25), (0, 0.25)], T('goods'))
     return p
 
@@ -1043,14 +1091,10 @@ def street(rng, length=24.0, width=7.0, surface='asphalt_line', walk=2.0, walk_s
 
 # =============================================================================================== street furniture
 def bench(rng, length=1.8):
+    """The game's own park bench, fitted to the length asked for."""
     p = Piece()
-    h = length / 2
-    for x in (-h + 0.1, h - 0.18):
-        _trim(p, x, -0.25, x + 0.08, 0.2, 0, 0.42, T('iron'))
-        _trim(p, x, -0.28, x + 0.08, -0.2, 0.42, 0.78, T('iron'))
-    _trim(p, -h, -0.22, h, 0.22, 0.42, 0.48, T('wood_green'), bottom=True)
-    _trim(p, -h, -0.29, h, -0.24, 0.56, 0.78, T('wood_green'), bottom=True)
-    p.block(-h, -0.3, h, 0.25, 0, 0.75)
+    assets._stamp(p, 'game_bench', 0.0, 0.0, 0.0, 0.0, (length / 2.6, 0.72, 0.55))
+    p.block(-length / 2, -0.3, length / 2, 0.3, 0, 0.75)
     return p
 
 
@@ -1066,7 +1110,8 @@ def planter(rng, length=2.0):
 def utility_pole(rng, height=8.0, span=0.0):
     """A pole with a cross arm.  span: wires run that far towards +x (to the next pole)."""
     p = Piece()
-    p.tube([(0, 0, 0), (0, height, 0)], [0.16, 0.11], T('wood_dark'), sides=6)
+    # the game's own pole, lamp arm and insulators, stretched to the height asked for; a second cross arm for wires
+    assets._stamp(p, 'game_lamp_arm', scale=(1.0, height / 5.66, 1.0))
     _trim(p, -0.05, -0.8, 0.05, 0.8, height - 0.45, height - 0.33, T('wood_dark'), bottom=True)
     if span:
         for z in (-0.7, -0.25, 0.3, 0.75):
@@ -1079,12 +1124,10 @@ def utility_pole(rng, height=8.0, span=0.0):
 
 
 def street_lamp(rng, height=4.5):
-    """An iron lamp post; give it a lamp in the layout's "lamps" at the same place."""
+    """The game's own street lamp; give it a lamp in the layout's "lamps" at the same place."""
     p = Piece()
-    p.tube([(0, 0, 0), (0, height, 0), (0, height + 0.25, 0.55)], [0.09, 0.06, 0.04], T('iron'), sides=6)
-    _trim(p, -0.16, 0.42, 0.16, 0.74, height + 0.02, height + 0.22, T('paint_white'), bottom=True)
-    _trim(p, -0.14, -0.14, 0.14, 0.14, 0, 0.45, T('iron'))
-    p.block(-0.15, -0.15, 0.15, 0.15, 0, 3.0)
+    assets._stamp(p, 'game_lamp', scale=(1.0, height / 4.76, 1.0))
+    p.block(-0.18, -0.18, 0.18, 0.18, 0, 3.0)
     return p
 
 
@@ -1095,6 +1138,18 @@ def kiosk(rng, colour=None, sign=None):
     _lean_box(p, 1.1, 0.8, 2.25, 2.7, skin, T('corrugated_galv'))
     _panel(p, (0, 1), 0.0, 0.8, 1.05, 2.0, 1.8, T('goods'))
     _trim(p, -1.0, 0.8, 1.0, 1.05, 0.98, 1.05, T('wood_bare'), bottom=True)
+    iron = T('iron')
+    for x0, x1, y0, y1 in ((-.96, -.9, 1.05, 2.0), (.9, .96, 1.05, 2.0), (-.96, .96, 2.0, 2.06),   # hatch frame
+                           (-1.1, 1.1, 0.0, 0.14), (-1.12, -1.06, 0.14, 2.25), (1.06, 1.12, 0.14, 2.25)):
+        _trim(p, x0, 0.8, x1, 0.84, y0, y1, iron)
+    _quad(p, [(-1.0, 2.07, 0.82), (1.0, 2.07, 0.82), (1.0, 1.86, 1.22), (-1.0, 1.86, 1.22)],      # shutter propped up
+          [(0, 0), (1, 0), (1, .25), (0, .25)], skin)
+    for x in (-.95, .95):
+        p.tube([(x, 1.5, 0.82), (x, 1.87, 1.2)], [0.015, 0.015], iron, sides=3)
+    for x in (-.55, 0.0, .55):                                                   # papers hung below the counter
+        _quad(p, [(x - .2, .92, .815), (x + .2, .92, .815), (x + .2, .42, .815), (x - .2, .42, .815)],
+              [(.1, .0), (.35, .0), (.35, .25), (.1, .25)], T('goods'))
+    assets._stamp(p, 'game_box_small', 1.45, 0.0, 0.45, rng.uniform(0, 1.5))
     _sign(p, (0, 1), 0.0, 0.8, 2.08, _pick(rng, sign, SIGNS), 2.0)
     return p
 
@@ -1106,16 +1161,28 @@ def bus_shelter(rng):
     _trim(p, 1.45, 0.5, 1.55, 0.6, 0, 2.3, T('iron'), solid=True)
     _trim(p, -1.8, -0.85, 1.8, 0.85, 2.3, 2.42, T('corrugated_rust'), bottom=True)
     _trim(p, -1.2, -0.55, 1.0, -0.2, 0.42, 0.48, T('wood_bare'), bottom=True)
-    _panel(p, (0, 1), 0.6, -0.55, 1.1, 1.65, 1.6, T('signs'), sign_uv(SIGNS[15]))
+    _panel(p, (0, 1), 0.6, -0.55, 1.1, 1.65, 1.6, T('signs'), sign_uv(map_sign(p, SIGNS[15])))
+    iron = T('iron')
+    for x in (-1.72, -0.6, 0.55, 1.68):                                          # roof purlins and legs of the bench
+        _trim(p, x, -0.82, x + 0.05, 0.82, 2.24, 2.3, iron, bottom=True)
+    for z in (-0.85, 0.79):
+        _trim(p, -1.8, z, 1.8, z + 0.06, 2.22, 2.3, iron, bottom=True)
+    for x in (-1.1, -0.1, 0.9):
+        _trim(p, x, -0.5, x + 0.05, -0.25, 0.0, 0.42, iron)
+    _trim(p, -1.2, -0.555, 1.0, -0.52, 0.66, 0.82, T('wood_bare'))               # back rail of the bench
+    for x, z in ((1.5, 0.55), (-1.52, 0.34)):
+        _trim(p, x - .07, z - .07, x + .07, z + .07, 0.0, 0.06, iron)
     return p
 
 
-def dumpster(rng, colour=None):
-    """A steel skip: half cover."""
+def dumpster(rng, colour=None, open=None):
+    """The game's own rusty lidded bin, the long side along x: half cover.  open: lid up, rubbish showing
+    (left out: one in three).  colour is accepted and ignored: the bin is the game's."""
     p = Piece()
-    skin = T('paint_' + _pick(rng, colour, ('green', 'blue', 'yellow')))
-    _box(p, -1.0, -0.6, 1.0, 0.6, 0, 1.25, skin)
-    _trim(p, -1.06, -0.66, 1.06, 0.66, 1.25, 1.32, T('iron'))
+    up = rng.random() < 0.33 if open is None else open
+    name = 'game_cargo_crate' if up else 'game_cargo_bin'
+    assets._stamp(p, name, 0.0, 0.0, 0.0, math.pi / 2, (0.95, 0.85 if up else 0.9, 0.78))
+    p.block(-1.0, -0.65, 1.0, 0.65, 0, 1.25)
     return p
 
 
@@ -1147,25 +1214,22 @@ def billboard(rng, sign=None, width=5.0, height=3.0):
     _trim(p, -h, -0.06, h, 0.06, height, height + width / 4, T('wood_dark'), bottom=True)
     name = _pick(rng, sign, SIGNS)
     for s in (-1, 1):
-        _panel(p, (0, s), 0.0, s * 0.06, height, height + width / 4, width - 0.1, T('signs'), sign_uv(name), off=0.01)
+        _panel(p, (0, s), 0.0, s * 0.06, height, height + width / 4, width - 0.1, T('signs'), sign_uv(map_sign(p, name)), off=0.01)
     return p
 
 
 def street_cart(rng):
-    """A vendor's handcart with an umbrella."""
+    """The game's own handcart of produce with a vendor's umbrella over it."""
     p = Piece()
-    _box(p, -0.8, -0.45, 0.8, 0.45, 0.35, 0.78, T('wood_blue'), kind='trim', bottom=True)
-    p.block(-0.8, -0.45, 0.8, 0.45, 0, 0.78)
-    for x in (-0.5, 0.5):
-        for z in (-0.52, 0.52):
-            assets._wheel(p, x, z, 0.3, 0.1)
-    _quad(p, [(-0.7, 0.8, -0.4), (0.7, 0.8, -0.4), (0.7, 0.95, 0.4), (-0.7, 0.95, 0.4)],
-          [(0, 0.5), (1, 0.5), (1, 0.3), (0, 0.3)], T('goods'))
-    _trim(p, -0.03, -0.03, 0.03, 0.03, 0.78, 2.2, T('iron'))
+    name = rng.choice(('game_hand_cart_a', 'game_hand_cart_b'))
+    assets._stamp(p, name, 0.0, 0.0, 0.0, 0.0, (0.82, 0.92, 0.82))
+    p.block(-0.8, -0.5, 0.8, 0.5, 0, 0.85)
+    p.tube([(0, 0.55, 0.25), (0, 2.2, 0.25)], [0.03, 0.025], T('iron'), sides=5)
     cloth = T('awning_' + rng.choice(('red', 'blue', 'green', 'yellow')))
     ring = [(math.cos(math.tau * i / 8), math.sin(math.tau * i / 8)) for i in range(9)]
     for i in range(8):
-        tri = [(1.2 * ring[i][0], 2.0, 1.2 * ring[i][1]), (1.2 * ring[i + 1][0], 2.0, 1.2 * ring[i + 1][1]), (0, 2.35, 0)]
+        tri = [(1.1 * ring[i][0], 2.0, 0.25 + 1.1 * ring[i][1]), (1.1 * ring[i + 1][0], 2.0, 0.25 + 1.1 * ring[i + 1][1]),
+               (0, 2.38, 0.25)]
         for way in (1, -1):
             p.mesh(cloth, 1, 'trim').poly(tri, [(i / 4, 1), ((i + 1) / 4, 1), ((i + 0.5) / 4, 0)], (0, way, 0))
     return p
@@ -1197,7 +1261,7 @@ def monument(rng):
     p = Piece()
     _box(p, -1.3, -1.3, 1.3, 1.3, 0, 0.4, T('kerb'), kind='trim')
     _box(p, -0.75, -0.75, 0.75, 0.75, 0, 2.1, T('concrete_panels'))
-    _panel(p, (0, 1), 0.0, 0.75, 1.0, 1.35, 1.3, T('signs'), sign_uv(SIGNS[14]))
+    _panel(p, (0, 1), 0.0, 0.75, 1.0, 1.35, 1.3, T('signs'), sign_uv(map_sign(p, SIGNS[14])))
     p.tube([(0, 2.1, 0), (0, 3.1, 0), (0, 3.55, 0.05)], [0.32, 0.26, 0.12], T('iron'), sides=8)
     p.tube([(0, 3.55, 0.05), (0, 3.9, 0.05)], [0.17, 0.15], T('iron'), sides=8)
     p.tube([(0.25, 3.1, 0), (0.75, 3.6, 0.25)], [0.08, 0.05], T('iron'), sides=5)
@@ -1223,27 +1287,56 @@ def barricade(rng, length=3.6):
 
 
 def burnt_car(rng):
+    """A burnt-out car: one of the game's own parked cars in its wrecked skin.  Half cover."""
     p = Piece()
-    skin = T('rubble_burnt') if rng.random() < 0.3 else T('corrugated_rust')
-    body = T('paint_white') if rng.random() < 0.3 else skin
-    assets._slab(p, [(-2.0, 0.3), (2.0, 0.3), (2.0, 0.85), (1.1, 1.0), (-2.0, 0.95)], 0.85, body)
-    for z in (-1.1, 0.0, 0.85):
-        for x in (-0.82, 0.74):
-            _trim(p, x, z, x + 0.08, z + 0.08, 0.95, 1.5, T('iron'))
-    _trim(p, -0.84, -1.15, 0.84, 0.95, 1.5, 1.58, body, bottom=True)
-    for x in (-0.85, 0.85):
-        for z in (-1.3, 1.3):
-            p.tube([(x - 0.1, 0.3, z), (x + 0.1, 0.3, z)], [0.3, 0.3], T('iron'), sides=8)
+    name = rng.choice(('game_car_sedan', 'game_car_hatch', 'game_car_coupe', 'game_car_hatch_blue'))
+    assets._stamp(p, name, yaw=rng.uniform(-0.04, 0.04), wreck=True)
     p.block(-0.95, -2.05, 0.95, 2.05, 0, 1.2)
     return p
 
 
+def _litter(p, rng, x, z, radius, high, level=1):
+    """A low irregular mound of rubbish, its picture the refuse quarter of the game's cargo bin texture."""
+    n = 9
+    rim = []
+    for i in range(n):
+        a, k = math.tau * i / n, rng.uniform(0.6, 1.25)
+        rim.append((x + radius * k * math.cos(a), 0.015, z + radius * k * math.sin(a) * 0.75))
+    top = (x, high, z)
+    uv = lambda v: (0.75 + (v[0] - x) / (radius * 5.6), 0.25 + (v[2] - z) / (radius * 5.6))
+    m = p.mesh('obj_metal@container_004j', level, 'trim')
+    for i in range(n):
+        tri = [rim[i], rim[(i + 1) % n], top]
+        m.poly(tri, [uv(v) for v in tri], (0, 1, 0))
+
+
+def _sack(p, rng, x, z, r):
+    """A tied rubbish bag."""
+    tex = T(rng.choice(('tar', 'tar', 'paint_blue', 'iron')))
+    turn = rng.uniform(0, math.tau)
+    rings = [(0.0, 0.8), (0.35, 1.05), (0.9, 0.85), (1.35, 0.35), (1.5, 0.12), (1.75, 0.22)]
+    n = 7
+    jag = [rng.uniform(0.85, 1.15) for _ in range(n)]
+    at = lambda ring, i: (x + r * ring[1] * jag[i % n] * math.cos(turn + math.tau * i / n), r * ring[0],
+                          z + r * ring[1] * jag[i % n] * math.sin(turn + math.tau * i / n))
+    m = p.mesh(tex, 1, 'trim')
+    for lo, hi in zip(rings, rings[1:]):
+        for i in range(n):
+            q = [at(lo, i), at(lo, i + 1), at(hi, i + 1), at(hi, i)]
+            out = (sum(v[0] for v in q) / 4 - x, 0.3 * r, sum(v[2] for v in q) / 4 - z)
+            m.poly(q, [(i / n, lo[0] / 2), ((i + 1) / n, lo[0] / 2), ((i + 1) / n, hi[0] / 2), (i / n, hi[0] / 2)], out)
+
+
 def rubbish(rng):
-    """Litter and sacks: scatter it in alleys.  Blocks nothing."""
+    """Alley litter: a heap of paper and tins (the picture the game shows in its open bin), bags and a box or two.
+    Blocks nothing."""
     p = Piece()
-    for _ in range(rng.randint(3, 6)):
-        x, z, r = rng.uniform(-0.9, 0.9), rng.uniform(-0.6, 0.6), rng.uniform(0.12, 0.28)
-        assets._rock(p, rng, x, z, r, r * 0.8, r, texture=T(rng.choice(('rubble', 'iron', 'rubble_burnt'))))
+    _litter(p, rng, rng.uniform(-0.3, 0.3), rng.uniform(-0.2, 0.2), rng.uniform(0.5, 0.8), rng.uniform(0.1, 0.2))
+    for _ in range(rng.randint(1, 3)):
+        _sack(p, rng, rng.uniform(-0.8, 0.8), rng.uniform(-0.45, 0.45), rng.uniform(0.2, 0.3))
+    if rng.random() < 0.5:
+        assets._stamp(p, 'game_box_small', rng.uniform(-0.9, 0.9), 0.0, rng.uniform(-0.5, 0.5), rng.uniform(0, math.tau),
+                      (0.6, 0.45, 0.6))
     return p
 
 

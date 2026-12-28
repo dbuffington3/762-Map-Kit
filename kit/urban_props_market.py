@@ -6,6 +6,7 @@ import math
 from geom import Piece
 from urban_props_shapes import T, ball, box, heap, lathe, pick, poly, put, sheet, tube
 from urban_textures import SIGNS, sign_uv
+from urban_textures_art import map_sign
 
 PRODUCE = ('orange', 'green', 'red', 'yellow', 'brown')
 GOODS = ('fruit', 'vegetables', 'cloth', 'pottery', 'fish', 'hats')
@@ -55,7 +56,7 @@ def _booth(rng, w, d, paint, roof, sign, front_high, back_high):
         lathe(p, T(rng.choice(('paint_red', 'paint_yellow', 'paint_green', 'paint_white'))),
               [(.07, 1.05), (.085, 1.16), (.045, 1.22), (.045, 1.26)], cx, z + .14, 6)
     name = pick(rng, sign, SIGNS)
-    u0, v0, u1, v1 = sign_uv(name)
+    u0, v0, u1, v1 = sign_uv(map_sign(p, name))
     half = min(wide, 2.2) / 2
     y = 1.98
     tall = min(half / 2, front_high - y - .04)

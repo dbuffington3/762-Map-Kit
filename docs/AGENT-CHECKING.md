@@ -108,6 +108,16 @@ up and ask the owner first). If the game ends without a message,
 | Preset inventories | Replacing them changes the start of every new game until removed. |
 | Walking points | A level numbers at most 65535: use `"sparse": true` for a town. |
 
+## Testing on the world map and driving the game
+
+- Before a travel test, max the Camouflage skill on the New Game screen and set the world map's travel speed
+  slider to about a third or less. Both make ambushes much less likely. Leave them alone to test an ambush.
+- World map time starts paused; space runs it. Click a square to travel there.
+- Another window can take the focus during a long wait; bring the game forward again before sending keys.
+- In the level viewer move the camera with the mouse; the arrow keys did not move it in one of our runs.
+- Testing overwrites the auto and quick saves. Copy the Saves folder first and put changed files back.
+- A full-screen player sees the map's name from its sector file: rebuild and reinstall after renaming.
+
 ## Packaging for other players
 
 The layout (and story file, and `.places` if you edited positions) is the best thing to share: no game files; the

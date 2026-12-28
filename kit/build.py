@@ -60,6 +60,8 @@ def footprint_of(piece):
 
 def place_all(layout, ground, rng):
     """Returns the placed pieces: [(piece, is building)]."""
+    import urban_textures_art
+    urban_textures_art.reset_signs()                    # no two houses of one map under the same sign
     wanted = []
     for item in layout.get('place', []):
         function = assets.ASSETS[item['asset']]
@@ -283,10 +285,17 @@ def records(placed, ground_meshes, forest):
                             'leaf': False, 'glass': True, 'texture': GLASS, 'shape': _pane_mesh(a, b, sill, head)})
         else:
             _merge(merged, piece)
+        for box, texture, mesh in piece.chests:
+            out.append({'name': 'EO8000Box%d' % sum(1 for r in out if 'box' in r), 'words': '', 'group': None,
+                        'far': False, 'leaf': False, 'texture': texture, 'shape': mesh, 'box': box})
     _merge(merged, forest, big=True)
     for k, ((kind, texture, tile), mesh) in enumerate(merged.items()):
         if kind == 'leaf':
             add('EO%dLeaf%d' % (6000, k), mesh, texture, 'SELF_ILLUMINATION TREE ONEBIT', transparent=True)
+        elif kind in ('decal', 'blend'):
+            # paint and paper ('decal', hard-edged) and stains ('blend', soft): written as the shipped levels write
+            # their wire fences and signs.  Transparent records are left out of the physics, so they stop nothing
+            add('EO%dDecal%d' % (6500, k), mesh, texture, 'ONEBIT' if kind == 'decal' else '', transparent=True)
         else:
             # one object's light map must fit on one page, so a big heap of rocks is cut into several
             for part, piece in enumerate(_split(mesh, 6000)):
@@ -382,6 +391,8 @@ def index(root, sub, recs, extra=''):
                 lines += ([] if open_group and g[0] == open_group[0] else ['GroupStart']) + ['GroupStart']
             open_group = g
         words, files = r['words'], 'm%d.mesh' % k
+        if 'box' in r and sub:              # the solid copy carries what opens it: DO OPEN <box file> <number>
+            words = ('DO OPEN %s %d %s' % (r['box'], sum(1 for x in recs[:k] if 'box' in x), words)).strip()
         middle = 'Transparent 1 "%s.tga" "%s.tga"' % (r['texture'], r['texture']) if r['leaf'] else ''
         if 'open' in r:                     # two frames, shut and open; SHARED pairs the drawn and solid ones
             words += ('' if sub else ' SHARED') + ' DOOR AnimatedMesh 2'

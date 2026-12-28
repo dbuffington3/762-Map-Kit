@@ -11,6 +11,7 @@ import urban_props_game as game
 from geom import Piece
 from urban_props_shapes import T, arc, ball, box, lathe, pick, poly, put, regular, sheet, tube
 from urban_textures import SIGNS, sign_uv
+from urban_textures_art import map_sign
 
 SHUTTERS = ('green', 'blue', 'red', 'yellow', 'white')
 CLOTHS = ('red', 'blue', 'green', 'yellow')
@@ -233,9 +234,8 @@ def shop_sign(rng, name=None, style=None, width=2.8, y=2.9):
     """A shop name.  style: 'board' (framed, over the door), 'hanging' (double sided on an iron arm), 'painted'
     (straight on the wall).  name: one of the kit's invented names."""
     style = pick(rng, style, ('board', 'board', 'hanging', 'painted'))
-    name = pick(rng, name, SIGNS)
-    uv = sign_uv(name)
     p = Piece()
+    uv = sign_uv(map_sign(p, pick(rng, name, SIGNS)))
     h = width / 2
     if style == 'hanging':
         iron = T('iron')
@@ -317,13 +317,21 @@ def drainpipe(rng, high=3.4, broken=None):
 
 
 def ac_unit(rng, y=2.5):
-    """A rusting window air conditioner on brackets, with its drip hose."""
+    """A rusting window air conditioner on brackets, with its fan cage and drip pipe."""
     p = Piece()
-    box(p, T('corrugated_galv'), -.4, 0, .4, .34, y, y + .46, bottom=True)
-    _wall_quad(p, T('grille'), -.4, .4, y, y + .46, .342)
-    for x in (-.34, .3):
-        tube(p, T('iron'), [(x + .02, y, .32), (x + .02, y - .28, .02)], .016, sides=3)
-    tube(p, T('tar'), [(.3, y, .2), (.34, y - .5, .08), (.3, y - 1.4, .05), (.36, y - 1.9, .06)], .014, sides=3)
+    skin, iron = T(rng.choice(('corrugated_galv', 'paint_white'))), T('iron')
+    box(p, skin, -.4, 0, .4, .34, y, y + .46, bottom=True, scale=1.8)
+    _wall_quad(p, T('grille'), -.38, .14, y + .03, y + .43, .342)
+    ring = [(.27 + .1 * math.cos(math.tau * i / 8), y + .23 + .1 * math.sin(math.tau * i / 8), .345) for i in range(8)]
+    poly(p, iron, ring, (0, 0, 1))
+    for a, b in zip(ring, ring[1:] + ring[:1]):
+        tube(p, skin, [a, b], .012, sides=3, cap=False, scale=(3, 3))
+    box(p, iron, -.42, 0, .42, .36, y + .46, y + .49, scale=2.5)                 # drip cap
+    for x in (-.32, .28):                                                        # angle brackets
+        box(p, iron, x, 0, x + .04, .3, y - .03, y, bottom=True, scale=2.5)
+        tube(p, iron, [(x + .02, y - .02, .28), (x + .02, y - .3, .02)], .016, sides=3, scale=(3, 3))
+        box(p, iron, x, 0, x + .04, .03, y - .34, y, scale=2.5)
+    tube(p, T('rust'), [(.36, y + .04, .18), (.46, y - .02, .06), (.46, y - .7, .05)], .014, sides=4, scale=(3, 3))
     return p
 
 
@@ -648,13 +656,15 @@ def poster_column(rng):
     r = .58
     for i in range(12):
         a0, a1 = math.tau * i / 12, math.tau * (i + 1) / 12
-        which = rng.randrange(8)
-        u, v = (which % 4) / 4.0, (which // 4) / 2.0
-        for y0, y1 in ((.3, 1.45), (1.45, 2.6)):
+        if not i % 2:
+            pair = (rng.randrange(8), rng.randrange(8))
+        for which, (y0, y1) in zip(pair, ((.3, 1.45), (1.45, 2.6))):
+            u, v = (which % 4) / 4.0, (which // 4) / 2.0
+            u0, u1 = (u + .125, u + .245) if not i % 2 else (u + .005, u + .125)
             poly(p, T('posters'), [(r * math.sin(a0), y0, r * math.cos(a0)), (r * math.sin(a1), y0, r * math.cos(a1)),
                                    (r * math.sin(a1), y1, r * math.cos(a1)), (r * math.sin(a0), y1, r * math.cos(a0))],
                  (math.sin((a0 + a1) / 2), 0, math.cos((a0 + a1) / 2)),
-                 [(u + .22, v + .48), (u + .03, v + .48), (u + .03, v + .02), (u + .22, v + .02)], kind='trim')
+                 [(u1, v + .495), (u0, v + .495), (u0, v + .005), (u1, v + .005)], kind='trim')
     paint = T('paint_green')
     lathe(p, paint, [(.58, 2.6), (.72, 2.66), (.72, 2.76), (.55, 2.92), (.3, 3.08), (.1, 3.14), (.12, 3.28),
                      (0.0, 3.42)], sides=14)

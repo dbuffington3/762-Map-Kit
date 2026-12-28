@@ -65,6 +65,7 @@ class Module:
         self.event = (max([int(n) for n in re.findall(r'on_event\^?\(-(\d+),', text)] + [0]) + 100) // 4 * 4
         self.rooms, self.top, self.initial = [], [], []
         self.start = None                   # lines that take over New Game, if a layout asks
+        self.towns, self.safehouse = {}, None
 
     def take(self, kind):
         if kind in self.next:
@@ -244,6 +245,7 @@ def add_game(module, layout):
 
     town = 'Object^[%d:%s]' % (module.take('objects'), ident(game['id']))
     module.top.append('%s;\n' % town)
+    module.towns[name] = town
     register = ['RegisterMe(%s);' % q(sector_stem(name, game.get('battle')) + '.ini'), 'SetOwner(2);']
     methods = []
     walking = [p for p in layout.get('patrols', []) if p.get('walkers')]
@@ -277,6 +279,9 @@ def add_game(module, layout):
                         '%s.AddMoney(%d);' % (PLAYER, int(opening.get('money', 0)))]
         if opening.get('journal'):
             module.start.append('PrintToJournalExact(2, "Thoughts", %s);' % q(opening['journal']))
+        if opening.get('open_borders'):
+            # what the original game does when its pass is shown: no "restricted zone" checkpoint on the world map
+            module.start += ['clear_event(Object[494].EnteringAreaEvent);', 'Object[566].CanExitFromAnywhere = 1;']
         module.start.append('call Phrase[1286](ObjectRef[21] = %s);' % town)
 
     if game.get('visit'):
@@ -298,8 +303,11 @@ def add_game(module, layout):
                 ['RegisterMe(%s);' % q('Visit_%s.ini' % name), 'SetOwner(2);', 'Show();'])
 
     people = {}
+    import safehouse
     for npc in game.get('npcs', []):
         key = ident(npc['id'])
+        if npc['id'] in safehouse.people(game):
+            continue                                    # safehouse.py gives these a conversation
         if npc['place'] not in places:
             raise SystemExit('%s stands at "%s", which is not in game.places' % (key, npc['place']))
         obj = 'Object^[%d:%s]' % (module.take('objects'), key)
@@ -419,6 +427,12 @@ def actor_ini(game_dir, npc):
         text, done = re.subn(r'(?m)^(%s\s+)"[^"]*"' % field, lambda m: m[1] + value, text, count=1)
         if not done:
             raise SystemExit('%s has no %s line' % (template, field))
+    if npc.get('actor'):
+        # one fixed model (see CHARACTERS.md) instead of the template's random pick
+        text, done = re.subn(r'(?m)^(Actor\s+)"[^"]*"', lambda m: m[1] + q(npc['actor']), text, count=1)
+        if not done:
+            raise SystemExit('%s has no Actor line' % template)
+        text = re.sub(r'(?m)^OR\b.*\r?\n?', '', text)
     return text.encode('cp1251')
 
 
@@ -488,9 +502,13 @@ def main():
         text = qkfix.read(os.path.join(qkfix.OUT, 'HardLife', 'patched', 'HardLife.e1p'))
     base_text = qkcore.Decompiler(qkcore.load_module('e6q', lang)).decompile()
 
+    import safehouse
     module = Module(text, base_text)
+    module.game_dir = args.game
+    safehouse.reserve(module, layouts)
     for layout in layouts:
         add_game(module, layout)
+    safehouse.add(module, layouts)
     patched = module.result()
     out = qkfix.compile_module('HardLife', patched, os.path.join(work, 'patched'))
     header = qkfix.header_count_offset(mod)

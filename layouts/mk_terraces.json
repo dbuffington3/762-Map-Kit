@@ -2,7 +2,7 @@
  "name": "mk_terraces",
  "seed": 14,
  "size": 96,
- "title": "Coffee Terraces",
+ "title": "Terraces",
  "description": "Coffee planted in steps up a hillside, with a drying house at the top.",
  "game": {
   "id": "MkTerraces",

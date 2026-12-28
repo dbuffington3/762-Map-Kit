@@ -137,3 +137,34 @@ if not ok and WriteToLog ~= nil then WriteToLog('mymod: ' .. tostring(err)) end
 ```
 
 More in [AGENTS.md](../AGENTS.md), "Lua and registering maps".
+
+## A shared safehouse, and containers
+
+Built by `kit/safehouse.py` and the `stash_crate` asset. Compiled and installed; not yet tried in the game.
+
+- **Container:** `{"asset": "stash_crate", "at": [x, z], "options": {"box": "MYSTASH"}}`. The solid copy of the
+  crate carries `DO OPEN MYSTASH 0`, as the game's own lockers do, and `make_map.py` installs an empty
+  `Data\SHOPINI\MYSTASH.INI`. The game keeps the contents in the save. A box belongs to its map.
+- **One safehouse for every door:** the safehouse layout has `"game": {"safehouse": {"arrive": ..., "keeper": ...,
+  "keeper_place": ..., "ask": ..., "yes": ..., "no": ...}}` and the keeper in `game.npcs`. A town with a way in has
+  `"game": {"safehouse_doors": {"<door id>": "<place outside it>"}}`, and its story adds the lines
+  `safehouse.enter(module, "<door id>")` to a reply. The keeper sends the squad back to the door it used.
+- **Moving the squad:** `PLAYER.SetSector(town, place)` then `call Phrase[1286](ObjectRef[21] = town);`, from a
+  timed event so that the conversation window has closed first. The game's own quests do the same.
+
+### A shop in the safehouse
+
+`"shop"` and `"sellers"` under `"safehouse"` give the keeper and any other named people a trade screen
+(`kit/safehouse.py` documents the keys). The script registers the shop file once (`RegisterShop`), keeps its
+name in the save, tops up the listed counts (`SetNumberOfItemInShop`) and opens it (`CallShop`).
+
+- Each line of the shop file has a game level; the game only shows lines up to the player's level.
+- `"like"` borrows the whole list of one of the game's own traders, with its levels and prices, so the shelves
+  grow as the game goes on. Then check that each borrowed gun has a magazine or box that fits: a trader's own
+  list may leave one out.
+- Lines priced under 1 in the game's files would be free; `floor_price` raises them.
+- How many of a borrowed item appear is left to the game.
+- **Order desk:** `"orders"` maps a supplier's name to patterns of item names. Those lines stay at a count of zero
+  until the story adds `safehouse.meet(module, "<supplier>")`, and cost `"markup"` times more. Use it so a small
+  shop can grow with who the player knows instead of selling everything itself. Hiding by a zero count is compiled
+  but not yet tried in the game.

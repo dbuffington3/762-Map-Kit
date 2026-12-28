@@ -2,7 +2,7 @@
  "name": "mk_quarry",
  "seed": 16,
  "size": 96,
- "title": "Old Quarry",
+ "title": "Quarry",
  "description": "A worked-out stone pit. Two ramps down, ledges all round and nowhere to hide from above.",
  "game": {
   "id": "MkQuarry",

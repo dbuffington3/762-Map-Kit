@@ -60,7 +60,7 @@ def add(piece, label, at):
             for loop in poly.loop_indices:
                 u, v = mesh.uvs[data.loops[loop].vertex_index]
                 layer.data[loop].uv = (u, 1.0 - v)
-        data.materials.append(material(texture, kind == 'leaf'))
+        data.materials.append(material(texture, kind in ('leaf', 'decal', 'blend')))
         bpy.context.collection.objects.link(bpy.data.objects.new(label, data))
 
 

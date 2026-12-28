@@ -1,8 +1,8 @@
 {
- "name": "mk_riverbed",
+ "name": "mk_ford",
  "seed": 11,
  "size": 96,
- "title": "Dry River Crossing",
+ "title": "Ford",
  "description": "A river shrunk to stones between high banks. Only two places to cross without climbing.",
  "game": {
   "id": "MkRiverbed",

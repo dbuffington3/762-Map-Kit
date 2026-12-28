@@ -16,13 +16,13 @@ The current state is in the [README](../README.md).
 ## New on 2026-12-26, after the last commit
 
 - Larger, sloped battle maps. The owner found the first six too small and flat next to the game's own.
-  `mk_ravine` was rebuilt at 200 m with a new `relief` layout key. Played: the slopes and walking routes worked, but
+  `mk_gorge` was rebuilt at 200 m with a new `relief` layout key. Played: the slopes and walking routes worked, but
   cover was sparse and the ravine posed no tactical problem. The other five are still 96 m.
 - **Ravine Road redesigned** from a plan (`docs/plans/ravine_road_v2.png`): the ravine now cuts across the route,
   with a causeway, a ford and a gully, a paved road, houses on both sides, walls and wrecks. New layout keys
   `sheer`, `roads[].flat` and `surface`, `channels[].bridges` and `ramps`, `exits`. Not yet played.
 - **Fixed:** the camera would not jump to a character or a noise on any kit map (grid speck beyond the camera
-  box, `docs/FORMATS.md`). Confirmed on `mk_ravine`; the other maps were rebuilt with it and have not been tried.
+  box, `docs/FORMATS.md`). Confirmed on `mk_gorge`; the other maps were rebuilt with it and have not been tried.
 - Boundary hills: the tree and leaf cards are off by default (`forest` brings them back) and the hills are one
   surface blending grass, rock and undergrowth. Not yet seen in the game.
 - The game's own vehicles (Ural, Willys, Ford, UAZ, BTR, Hilux, Hummer, Huey) can be placed, and replaced the

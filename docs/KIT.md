@@ -44,7 +44,7 @@ it only with people who own the game.  They are scenery: they cannot be driven, 
 it has not been tried (it is not the game's destructible object).
 
 `--save-mesh` copies these models into the `.glb` along with everything else, which is fine to commit or share:
-it is only usable by people who already own the game. The saved `meshes/mk_ravine.glb` in this repository was made before Ravine Road
+it is only usable by people who already own the game. The saved `meshes/mk_gorge.glb` in this repository was made before Ravine Road
 got its vehicles and new ground, so building from it gives the older map.
 
 ## Converting a Brigade E5 map (experimental)
@@ -112,7 +112,7 @@ bright green until it is rebuilt.
 `rough` (default 1) scales the small unevenness of open ground.  Set 0 for paved places: every uneven triangle is a
 surface of its own in the light map, and a large map can hold only so many before the build stops.
 
-`layouts/mk_ravine.json` uses all of these; [plans/ravine_road_v2.png](plans/ravine_road_v2.png) is its design.
+`layouts/mk_gorge.json` uses all of these; [plans/ravine_road_v2.png](plans/ravine_road_v2.png) is its design.
 
 | Key | Meaning |
 |---|---|
@@ -189,7 +189,7 @@ group or `StairEdges` entry (those are for ladders, which the computer's fighter
 
 ## The battle maps
 
-`layouts/mk_riverbed, mk_ravine, mk_mission, mk_terraces, mk_logging, mk_quarry.json`: see
+`layouts/mk_ford, mk_gorge, mk_mission, mk_terraces, mk_sawmill, mk_quarry.json`: see
 [PIPELINE.md](PIPELINE.md#several-battle-maps).
 
 ## Not tested or not done

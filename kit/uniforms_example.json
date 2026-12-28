@@ -1,0 +1,205 @@
+{
+ "camos": {
+  "army_leaf": {
+   "style": "blotch",
+   "colours": [
+    "#6f7040",
+    "#4d5430",
+    "#6e5537",
+    "#32331f"
+   ],
+   "size": 0.11,
+   "seed": 3
+  },
+  "police_pixel": {
+   "style": "digital",
+   "colours": [
+    "#2b3a5a",
+    "#4a6084",
+    "#151b2b",
+    "#7b8798"
+   ],
+   "size": 0.09,
+   "dot": 0.022,
+   "seed": 4
+  },
+  "hill_brush": {
+   "style": "brush",
+   "colours": [
+    "#94916f",
+    "#6c7250",
+    "#8b6d4d",
+    "#b4ab88"
+   ],
+   "size": 0.07,
+   "seed": 12
+  },
+  "old_desert": {
+   "style": "blotch",
+   "colours": [
+    "#b6a47c",
+    "#8a7554",
+    "#6d5a45"
+   ],
+   "size": 0.14,
+   "seed": 33
+  }
+ },
+ "factions": {
+  "army": {
+   "title": "Army",
+   "camo": "army_leaf",
+   "common": {
+    "base": "246_solder_p_01",
+    "closed": true,
+    "top": "army_leaf",
+    "legs": "army_leaf",
+    "boots": "#2b2620",
+    "belt": "#4a4429",
+    "hat": {
+     "kind": "field",
+     "paint": "army_leaf"
+    },
+    "patch": [
+     "star",
+     "#56602f",
+     "#e3c93c"
+    ],
+    "rank": [
+     "#4d5430",
+     "#d8c46a",
+     0
+    ],
+    "armour": "army_leaf",
+    "pack": "army_leaf"
+   },
+   "roles": [
+    {
+     "id": "rifle",
+     "title": "Rifleman",
+     "head": "282_civil_01"
+    },
+    {
+     "id": "sergeant",
+     "title": "Sergeant",
+     "head": "252_vender_03",
+     "vest": {
+      "kind": "carrier",
+      "paint": "#5a5a34"
+     },
+     "rank": [
+      "#4d5430",
+      "#e0d9b0",
+      3
+     ]
+    }
+   ]
+  },
+  "police": {
+   "title": "Police",
+   "camo": "police_pixel",
+   "common": {
+    "base": "234_policeman_M",
+    "closed": true,
+    "top": "#27365c",
+    "legs": "police_pixel",
+    "belt": "#e6e4da",
+    "hat": {
+     "kind": "peaked",
+     "paint": "#1e2a48",
+     "band": "#e6e4da"
+    },
+    "patch": [
+     "cross",
+     "#e6e4da",
+     "#1d2b50"
+    ],
+    "rank": [
+     "#1c2741",
+     "#d9d9d0",
+     0
+    ]
+   },
+   "roles": [
+    {
+     "id": "town",
+     "title": "Constable",
+     "head": "282_civil_03",
+     "cross_belt": "#e6e4da"
+    },
+    {
+     "id": "woman",
+     "title": "Constable (woman)",
+     "head": "022_Plaster",
+     "base": "242_Partisan_Olvidad"
+    }
+   ]
+  },
+  "militia": {
+   "title": "Militia",
+   "camo": "hill_brush",
+   "common": {
+    "neckcloth": "#c3231b",
+    "rank": null
+   },
+   "roles": [
+    {
+     "id": "town",
+     "title": "Volunteer",
+     "head": "282_civil_02",
+     "base": "281_student_03",
+     "top": "#c6bca0",
+     "legs": "hill_brush",
+     "boot_height": 0.08
+    },
+    {
+     "id": "veteran",
+     "title": "Veteran",
+     "head": "252_vender_08",
+     "base": "246_solder_p_01",
+     "top": "hill_brush",
+     "legs": "hill_brush",
+     "boots": "#0d0f0e",
+     "boot_height": 0.36,
+     "hat": {
+      "kind": "boonie",
+      "paint": "hill_brush"
+     },
+     "patch": [
+      "hill",
+      "#b3241c",
+      "#f0e6c8"
+     ]
+    }
+   ]
+  },
+  "bandit": {
+   "title": "Bandits (no uniform)",
+   "common": {
+    "rank": null
+   },
+   "roles": [
+    {
+     "id": "a",
+     "title": "Highwayman",
+     "head": "252_vender_10",
+     "base": "239_bandit_men",
+     "legs": "old_desert",
+     "top": "#8f4a34",
+     "hat": {
+      "kind": "boonie",
+      "paint": "old_desert"
+     }
+    },
+    {
+     "id": "b",
+     "title": "Masked",
+     "head": "236_carabineer_02",
+     "base": "281_student_04",
+     "top": "old_desert",
+     "legs": "#33405c"
+    }
+   ]
+  }
+ }
+}

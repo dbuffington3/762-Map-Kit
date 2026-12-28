@@ -104,9 +104,10 @@ class Stock:
             raise SystemExit('the game has no inventory file holding %r to copy it from' % name)
         return found
 
-    def item(self, name, magazine=None, rounds=None):
+    def item(self, name, magazine=None, rounds=None, addons=()):
         """A thing without pockets: a weapon (loaded), a magazine or box (full), a grenade, a knife.
-        magazine: which one is in the gun.  rounds: how many are in it (default: full)."""
+        magazine: which one is in the gun.  rounds: how many are in it (default: full).
+        addons: sights and the like to fit to a gun (the game does not check here that they fit)."""
         if name in CONTAINERS:
             return self.container(name)
         found = self._copy(name)
@@ -121,6 +122,15 @@ class Stock:
         if full is not None and 'RoundsLeft' in block:
             start = block.index('CurrentClip') if 'CurrentClip' in block else 0
             block[block.index('RoundsLeft', start) + 1] = str(full)
+        if addons:
+            k = block.index('AddonsCount')
+            if block[k + 1] != '0':
+                raise SystemExit('every copy of %r already has something fitted' % name)
+            fitted = [str(len(addons))]
+            for addon in addons:
+                fitted += ['0', '0', '8', 'Name', '"%s"' % addon, 'SpecificData', 'AddonInfo', 'Resource', '1',
+                           'BulletsCount', '0', 'MasterBone', '-1', 'EndOfSpecificData', 'Used', '0', 'Prob', '1']
+            block[k + 1:k + 2] = fitted
         return Item(block).at(0, 0)
 
     def made(self, name, like='Money'):

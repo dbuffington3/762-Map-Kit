@@ -3,7 +3,7 @@
  "name": "mk_depot",
  "seed": 71,
  "size": 400,
- "title": "Depot Nine",
+ "title": "Depot",
  "game": {
   "id": "MkDepot",
   "battle": true

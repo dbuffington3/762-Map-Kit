@@ -224,7 +224,7 @@ farthest vertex from the world's zero. With the box wall as that vertex, the wal
 
 Fix: a tiny `NOCP` triangle in `PhysicsGeom` about 4% beyond the box's farthest wall. The box also carries
 `CAMPHYS`, as shipped levels tag their camera geometry; on its own the tag did not cure it, and whether it is
-needed has not been tested separately. Confirmed in the game on `mk_ravine`: both jumps work.
+needed has not been tested separately. Confirmed in the game on `mk_gorge`: both jumps work.
 
 Tools: `rtti.py` (vftable addresses in the installed exe), `peek.py <pid>` / `cam.py <pid>` (read the
 live visibility grid and camera). The Ghidra project `hla_named` does NOT have the same code

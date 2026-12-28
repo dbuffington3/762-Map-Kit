@@ -7,7 +7,8 @@ import numpy as np
 
 import images
 import urban_textures as ut
-from urban_textures import SIZE, _add, _fbm, _frame, _grain, _mix, _rect, _shade, _smooth, _solid, _tga, _write
+import urban_textures_paint as pt
+from urban_textures import SIZE, _add, _fbm, _frame, _grain, _mix, _rect, _shade, _smooth, _solid, _tga
 
 
 def _grid():
@@ -16,7 +17,7 @@ def _grid():
 
 def stone(kind):
     """Dressed stone: 'light' limestone, 'dark' basalt, 'rose' marble, 'white' marble."""
-    base = {'light': (188, 178, 158), 'dark': (108, 102, 94), 'rose': (172, 128, 112), 'white': (210, 206, 196)}[kind]
+    base = {'light': (160, 150, 130), 'dark': (94, 88, 80), 'rose': (144, 112, 98), 'white': (178, 174, 162)}[kind]
     img = _shade(_solid(base), (_fbm(301, 5, 5) - 0.5) * 34 + _grain(302, 6))
     if kind in ('rose', 'white'):
         vein = np.abs(_fbm(303, 4, 5) - 0.5)
@@ -57,7 +58,7 @@ def paving(kind):
     y, x = _grid()
     rng = np.random.default_rng(341)
     if kind in ('light', 'terra', 'grey'):
-        base = {'light': (196, 184, 156), 'terra': (164, 96, 70), 'grey': (138, 134, 124)}[kind]
+        base = {'light': (162, 150, 124), 'terra': (132, 94, 76), 'grey': (116, 112, 102)}[kind]
         c = SIZE // 4
         tone = rng.normal(0, 9, (4, 4))[(y // c) % 4, (x // c) % 4]
         img = _shade(_solid(base), tone + (_fbm(342, 5, 4) - 0.5) * 30 + _grain(343, 5))
@@ -74,7 +75,7 @@ def paving(kind):
         u, v = (x + y) % SIZE, (x - y) % SIZE
         c = SIZE // 4
         even = ((u // c) + (v // c)) % 2 == 0
-        img = np.where(even[..., None], np.array((192, 178, 148.0)), np.array((138, 94, 74.0)))
+        img = np.where(even[..., None], np.array((156, 144, 118.0)), np.array((116, 90, 74.0)))
         img = _shade(img, (_fbm(346, 5, 4) - 0.5) * 28 + _grain(347, 5))
         img = np.where((((u % c) < 3) | ((v % c) < 3))[..., None], img * 0.68, img)
     else:                                                      # fan
@@ -91,10 +92,11 @@ def paving(kind):
 
 def canvas(colour):
     """Plain sun-faded canvas for umbrellas and awnings."""
-    base = {'cream': (212, 198, 164), 'red': (160, 58, 46), 'green': (60, 104, 76), 'blue': (58, 90, 134),
-            'yellow': (206, 164, 62)}[colour]
+    base = {'cream': (140, 122, 90), 'red': (132, 48, 38), 'green': (52, 86, 62), 'blue': (50, 72, 106),
+            'yellow': (164, 126, 52)}[colour]
     y, x = _grid()
-    img = _shade(_solid(base), (_fbm(361, 4, 5) - 0.5) * 32 + _grain(362, 6) + ((x + y) % 4 < 2) * 4.0)
+    img = _shade(_solid(base), (_fbm(361, 4, 5) - 0.5) * 48 + _grain(362, 7) + ((x + y) % 4 < 2) * 6.0
+                 + ut.relief(ut.spec(364, SIZE, SIZE, 3, 24, 1.4, (1.0, 4.0)), 8.0))
     img = _mix(img, (110, 96, 74), _smooth(_fbm(363, 5, 4), 0.6, 0.78) * 0.45)
     return _tga(img)
 
@@ -162,71 +164,84 @@ def hedge():
     return _tga(img)
 
 
-# --- printed things -------------------------------------------------------------------------------------
-POSTERS = (('VOTA', 'HOY'), ('CINE', 'HOY'), ('GRAN', 'FIESTA'), ('CERVEZA', 'CUMBRE'),
-           ('PAZ Y', 'ORDEN'), ('LOTERIA', 'SABADO'), ('CIRCO', 'ROMANI'), ('BAILE', 'DOMINGO'))
-try:                                        # your own names: kit/urban_names.py, ignored by git
-    from urban_names import POSTERS                  # noqa: F811
-except ImportError:
-    pass
-
-
-def posters():
-    """Eight bills, four across and two down, 512 x 512."""
-    img = _solid((150, 140, 120), 512, 512)
-    grounds = ((222, 208, 170), (176, 54, 40), (54, 80, 120), (214, 170, 62))
-    inks = ((140, 40, 32), (232, 222, 196), (232, 222, 196), (50, 36, 26))
-    yy, xx = np.mgrid[0:512, 0:512]
-    for k, (a, b) in enumerate(POSTERS):
-        x, y = (k % 4) * 128, (k // 4) * 256
-        g, ink = grounds[(k * 3) % 4], inks[(k * 3) % 4]
-        _rect(img, x + 4, y + 4, x + 124, y + 252, g)
-        _frame(img, x + 10, y + 10, x + 118, y + 246, 3, ink)
-        _write(img, a, x + 14, y + 24, x + 114, y + 56, ink)
-        _write(img, b, x + 14, y + 200, x + 114, y + 232, ink)
-        if k % 2 == 0:                                        # a face
-            img[((xx - x - 64) / 30.0) ** 2 + ((yy - y - 108) / 38.0) ** 2 < 1] = (158, 112, 84)
-            img[((xx - x - 64) / 44.0) ** 2 + ((yy - y - 180) / 26.0) ** 2 < 1] = ink
-        else:                                                 # a sunburst
-            d = np.hypot(xx - x - 64, yy - y - 128)
-            ray = (np.arctan2(yy - y - 128, xx - x - 64) * 8 / np.pi).astype(int) % 2 == 0
-            img[(d < 48) & (ray | (d < 22))] = ink
-    img = _shade(img, (_fbm(401, 7, 4, 512, 512) - 0.5) * 34 + _grain(402, 4, 512, 512))
-    img = _mix(img, (128, 114, 90), _smooth(_fbm(403, 8, 4, 512, 512), 0.64, 0.72) * 0.8)     # torn
-    return _tga(img)
-
-
+# --- painted things -------------------------------------------------------------------------------------
 def mural(kind):
-    """'coast': sun, sea, hills and palms.  'people': figures under flags.  Not for tiling."""
-    y, x = _grid()
+    """'coast': sunset over sea, hills and palms.  'people': labourers marching under a flag.  Fresco colours,
+    brushed, flaking.  Not for tiling."""
+    n = 512
+    y, x = np.mgrid[0:n, 0:n].astype(float)
+    brush = ut.spec(405, n, n, 6, 90, 0.8, (5.0, 1.0))
+
+    def lay(img, mask, colour, shade=14.0):
+        rough = pt.warp(mask, ut.spec(406, n, n, 16, 90, 0.7) * 1.2, ut.spec(407, n, n, 16, 90, 0.7) * 1.2)
+        pt.put(img, rough, ut._shade(ut._solid(colour, n, n), brush * shade))
+
+    def sky(top, low, horizon):
+        t = np.clip(y / horizon, 0, 1)[..., None]
+        return ut._shade(np.array(top) * (1 - t) + np.array(low) * t, brush * 8)
     if kind == 'coast':
-        img = _solid((122, 170, 190))
-        img[np.hypot(x - 180, y - 70) < 34] = (232, 186, 70)
-        for h, amp, freq, colour in ((118, 18, 38.0, (96, 124, 90)), (140, 14, 26.0, (66, 100, 66))):
-            img[y > h + amp * np.sin(x / freq + h)] = colour
-        img[y > 168] = (52, 104, 132)
-        img[(y > 168) & ((y + (6 * np.sin(x / 13.0)).astype(int)) % 18 < 3)] = (150, 188, 196)
-        img[y > 216] = (206, 170, 110)
-        for px in (46, 70):
-            _rect(img, px, 130, px + 6, 224, (110, 78, 50))
-            for dx, dy in ((-26, 8), (26, 8), (-20, -8), (20, -8), (0, -16)):
-                img[((x - px - 3 - dx * 0.6) / 20.0) ** 2 + ((y - 128 - dy * 0.6) / 7.0) ** 2 < 1] = (48, 104, 52)
+        img = sky((76, 104, 124), (196, 150, 100), 290)
+        lay(img, pt.ellipse(n, n, 344, 214, 56, 56), (210, 160, 82), 6)
+        for k in range(5):
+            lay(img, pt.ellipse(n, n, 60 + 100 * k, 80 + 37 * (k % 3), 62, 11), (178, 158, 136), 10)
+        lay(img, pt.poly(n, n, [(0, 300), (0, 214), (70, 170), (126, 224), (196, 196), (290, 300)]), (86, 92, 104))
+        lay(img, pt.poly(n, n, [(0, 306), (0, 260), (90, 236), (170, 280), (250, 306)]), (68, 84, 60))
+        sea = sky((60, 90, 104), (44, 66, 80), n)
+        rows = ut.spec(408, n, n, 10, 80, 0.5, (14.0, 1.0))
+        sea = ut._mix(sea, (176, 148, 108), ut.mask01(rows, 1.0, 0.8) * (0.25 + 0.65 * np.exp(-((x - 344) / 70.0) ** 2)))
+        pt.put(img, (y > 298).astype(float), sea)
+        lay(img, pt.poly(n, n, [(250, 340), (336, 340), (322, 362), (264, 362)]), (112, 58, 42), 8)
+        lay(img, pt.poly(n, n, [(296, 250), (296, 336), (348, 336)]), (196, 184, 154), 8)
+        lay(img, pt.poly(n, n, [(0, 432), (150, 404), (330, 444), (512, 424), (512, 512), (0, 512)]), (168, 138, 94), 20)
+        for px, top, lean in ((74, 150, 26), (132, 214, -10), (446, 196, -34)):
+            trunk = [(px, 450), (px + lean * 0.3, 330), (px + lean, top)]
+            lay(img, pt.line(n, n, trunk, 15), (86, 64, 46), 18)
+            for a in (-175, -140, -108, -72, -40, -5, 25, 155):
+                r, a = 86.0, np.radians(a)
+                tip = (px + lean + r * np.cos(a), top + r * np.sin(a) * 0.7 + 34)
+                mid = (px + lean + r * 0.55 * np.cos(a), top + r * 0.55 * np.sin(a) - 8)
+                lay(img, pt.poly(n, n, [(px + lean, top), (mid[0], mid[1] - 9), tip, (mid[0], mid[1] + 16)]),
+                    (58, 88, 52) if np.sin(a) < 0 else (42, 66, 40), 18)
     else:
-        img = _solid((198, 160, 90))
-        d = np.hypot(x - 128, y - 250)
-        img[((np.arctan2(y - 250, x - 128) * 12 / np.pi).astype(int) % 2 == 0) & (d < 300)] = (176, 78, 48)
-        for k, (px, shirt) in enumerate(((40, (58, 90, 134)), (100, (196, 190, 172)), (156, (70, 110, 76)),
-                                         (212, (140, 60, 52)))):
-            top = 108 + 14 * (k % 2)
-            _rect(img, px - 22, top + 28, px + 22, 256, shirt)
-            img[np.hypot(x - px, y - top) < 24] = (146, 100, 70)
-            _rect(img, px - 26, top - 26, px + 26, top - 14, (206, 176, 104))
-            _rect(img, px - 14, top - 44, px + 14, top - 22, (206, 176, 104))
-            _rect(img, px + 18, top - 60, px + 22, top + 60, (80, 56, 38))
-            _rect(img, px + 22, top - 60, px + 58, top - 36, (176, 40, 34))
-    img = _shade(img, (_fbm(411, 6, 4) - 0.5) * 36 + _grain(412, 5))
-    img = _mix(img, (176, 166, 144), _smooth(_fbm(413, 7, 4), 0.63, 0.7) * 0.85)              # flaking
-    _frame(img, 0, 0, SIZE, SIZE, 6, (90, 70, 50))
+        img = sky((168, 108, 66), (206, 170, 108), n)
+        rays = (np.arctan2(y - 340, x - 256) * 11 / np.pi).astype(int) % 2 == 0
+        img = ut._mix(img, (150, 66, 46), rays * 0.55)
+        lay(img, pt.ellipse(n, n, 256, 340, 130, 130), (210, 166, 90), 8)
+        lay(img, pt.line(n, n, [(262, 40), (240, 300)], 9), (66, 46, 32))
+        lay(img, pt.poly(n, n, [(262, 40), (330, 56), (388, 36), (440, 62), (430, 132), (380, 112), (322, 136),
+                                (254, 118)]), (140, 42, 34), 22)
+        people = ((66, 236, (60, 78, 100)), (446, 224, (86, 96, 70)), (168, 204, (178, 166, 138)),
+                  (342, 196, (126, 56, 44)), (256, 262, (98, 76, 56)))
+        for k, (px, top, shirt) in enumerate(people):
+            dark = tuple(c * 0.62 for c in shirt)
+            body = [(px - 62, n), (px - 56, top + 74), (px - 22, top + 40), (px + 22, top + 40), (px + 56, top + 74),
+                    (px + 62, n)]
+            lay(img, pt.grow(pt.poly(n, n, body), 4), (44, 30, 22), 0)
+            lay(img, pt.poly(n, n, body), shirt)
+            lay(img, pt.poly(n, n, [(px + 8, top + 48), (px + 56, top + 76), (px + 62, n), (px + 18, n)]), dark)
+            lay(img, pt.poly(n, n, [(px - 14, top + 40), (px, top + 70), (px + 14, top + 40)]), (150, 104, 74), 6)
+            lay(img, pt.ellipse(n, n, px, top + 6, 31, 39), (44, 30, 22), 0)
+            lay(img, pt.ellipse(n, n, px, top + 8, 27, 35), (162, 112, 78), 8)
+            lay(img, pt.ellipse(n, n, px + 11, top + 12, 14, 30), (120, 80, 58), 6)
+            for s in (-1, 1):
+                lay(img, pt.line(n, n, [(px + s * 6, top), (px + s * 18, top - 1)], 5), (40, 26, 18), 0)
+            lay(img, pt.line(n, n, [(px - 9, top + 26), (px + 9, top + 26)], 5 if k % 2 else 8), (58, 36, 26), 0)
+            if k % 3 == 2:                                     # a headscarf
+                lay(img, pt.poly(n, n, [(px - 30, top - 6), (px, top - 40), (px + 30, top - 6), (px + 40, top + 40),
+                                        (px + 24, top + 10), (px, top - 18), (px - 26, top + 2)]), (136, 52, 40))
+            else:                                              # a straw hat
+                lay(img, pt.ellipse(n, n, px, top - 20, 56, 13), (182, 150, 94))
+                lay(img, pt.ellipse(n, n, px, top - 34, 27, 20), (168, 136, 84))
+                lay(img, pt.line(n, n, [(px - 25, top - 27), (px + 25, top - 27)], 6), (112, 50, 36), 0)
+    img = ut._age(img, 411, 13.0, 5.0)
+    img = ut._streaks(img, 412, 0.18)
+    flake = pt.warp(ut.mask01(ut.spec(413, n, n, 3, 90, 1.5), 1.8, 0.15), ut.spec(414, n, n, 30, 200, 0.4) * 3,
+                    ut.spec(415, n, n, 30, 200, 0.4) * 3)
+    img = ut._mix(img, (158, 146, 122), flake)
+    img = ut._shade(img, -pt.relief(flake, 24.0))
+    img = ut._rising_damp(img, 416, 0.2, 0.55)
+    border = 1 - pt.rect(n, n, 12, 12, n - 12, n - 12)
+    img = ut._mix(img, (92, 68, 48), border * 0.85)
     return _tga(img)
 
 
@@ -286,7 +301,6 @@ for _k in ('orange', 'green', 'red', 'yellow', 'brown'):
 for _k in ('red', 'pink', 'yellow', 'white', 'purple', 'flame'):
     _add('flowers_' + _k, 'plant_leaves@mkp_flowers_' + _k, flowers, _k)
 _add('hedge', 'obj_wood@mkp_hedge', hedge)
-_add('posters', 'wall_wood@mkp_posters', posters)
 for _k in ('coast', 'people'):
     _add('mural_' + _k, 'wall_stone@mkp_mural_' + _k, mural, _k)
 _add('clock', 'wall_metal@mkp_clock', clock_face)

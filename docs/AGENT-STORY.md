@@ -189,6 +189,15 @@ A scene's setup is one entry, the whole paragraph between `***`, followed by a r
 See [AGENT-CHECKING.md](AGENT-CHECKING.md#in-the-game). Build the story in that order and stop at the first
 thing that fails.
 
+## Trying a story quickly
+
+- Compile without installing (`kit\quest.py <layouts>` without `--install`) to find script errors first.
+- A temporary line of dialogue or a jump can skip to the part under test; mark it in the layout and take it out
+  before release.
+- A campaign on a new world needs `"open_borders": true` in `new_game`, or the original army checkpoint stops
+  the squad.
+- After renaming or rebuilding maps, recompile the script with every map in one go (`kit\rebuild_all.py`).
+
 ## A spawned squad must be on the active list
 
 `BecomeEnemy` only writes the names down.  Characters turn hostile when the sector rebuilds attitudes, and that
