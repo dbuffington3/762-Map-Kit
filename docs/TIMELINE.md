@@ -3,6 +3,14 @@
 Newest first. Dates and commit ids are from the git history; "in the game" means seen running in 7.62 Hard Life.
 The current state is in the [README](../README.md).
 
+## 2026-12-28
+
+- **Played in the game:** Ravine Road (redesigned), Depot Nine and Harbour Seven.
+- **Confirmed in the game:** arrival at the chosen entry point, leaving through an exit, and fast turns on the
+  kit's buildings.
+- Items marked "not yet played" or "not yet seen" below were written before these runs; the README has the current
+  state.
+
 ## New on 2026-12-26, after the last commit
 
 - Larger, sloped battle maps. The owner found the first six too small and flat next to the game's own.

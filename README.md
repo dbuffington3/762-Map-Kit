@@ -8,7 +8,7 @@ that an ambush can pick.
 
 ![River Village at night](docs/images/village-night.jpg)
 
-- [Where it stands](#where-it-stands-2026-12-26)
+- [Where it stands](#where-it-stands-2026-12-28)
 - [What could be done next](#what-could-be-done-next)
 - [What you need](#what-you-need)
 - [Safety](#safety-read-before-installing-anything)
@@ -20,77 +20,54 @@ that an ambush can pick.
 - [Share maps](#share-maps)
 - [All documents](#all-documents)
 
-## Where it stands (2026-12-26)
+## Where it stands (2026-12-28)
 
 The maps in [`layouts/`](layouts/):
 
-| Layout | Map | Kind | Size |
-|---|---|---|---|
-| `village.json` | River Village | town with a character and a quest | 96 m |
-| `mk_riverbed.json` | Dry River Crossing | battle map | 96 m |
-| `mk_ravine.json` | Ravine Road | battle map | 200 m |
-| `mk_mission.json` | Ruined Mission | battle map | 96 m |
-| `mk_terraces.json` | Coffee Terraces | battle map | 96 m |
-| `mk_logging.json` | Logging Camp | battle map | 96 m |
-| `mk_quarry.json` | Old Quarry | battle map | 96 m |
+| Layout | Map | Kind | Size | Played |
+|---|---|---|---|---|
+| `village.json` | River Village | town with a character and a quest | 96 m | yes, arrival to reward |
+| `mk_ravine.json` | Ravine Road | battle map | 200 m | yes |
+| `mk_depot.json` | Depot Nine | battle map | 400 m | yes |
+| `mk_harbor.json` | Harbour Seven | battle map | 300 m | yes |
+| `mk_deaddrop.json`, `mk_deadlite.json` | Dead Drop, full and light | battle map | 180 m | visited |
+| `mk_terraces.json` | Coffee Terraces | battle map | 96 m | loaded by an ambush |
+| `mk_riverbed.json`, `mk_mission.json`, `mk_logging.json`, `mk_quarry.json` | four more | battle map | 96 m | level viewer only |
 
-The six battle maps were first built at 96 m, which turned out too small and too flat next to the game's own
-(the median walkable area of the shipped levels is about 197 x 194 m, see [docs/STYLE.md](docs/STYLE.md)).
+The four 96 m maps are too small and flat next to the game's own (see [docs/STYLE.md](docs/STYLE.md)).
 
 ### Proven in the game
 
 - Original geometry compiled by the retail game's own compiler; own light maps for day, night and lamps.
-- Walking, height changes, ramps, enterable buildings with roof hiding.
-- Corner and doorway fast turns (on the earlier Shanty Town map).
-- A new town on the world map: travel to it, enter screen with minimap and four entry points, squad loads and
-  moves around.
-- River Village in a new game, from arrival to reward: character, conversation, quest, journal, enemies, payment.
-- A patrol route walked by spawned bandits (River Village, started by a temporary test hook).
+- Walking, height changes, ramps, slopes, enterable buildings with roof hiding, camera jumps.
+- Corner and doorway fast turns, on the kit's buildings too.
+- The squad arrives at the entry point you chose, and leaving through an exit point works.
+- A new town on the world map: travel to it, enter screen with minimap, squad loads and moves around.
+- River Village in a new game, from arrival to reward.
 - A save made before extra maps were added still loads and enters the town.
-- An ambush picking a kit battle map: it loaded Coffee Terraces (2026-12-26).
+- An ambush picking a kit battle map.
+- Removing installed maps again, checked file by file (not by playing).
 
-### Built, not tested in the game
+### Known faults
 
-- Playing out a fight on a battle map: squad and enemy positions, and the bandits who walk the patrol routes.
-- The other five battle maps in an ambush. All six were loaded in the game's level viewer (2026-12-25).
+- The screen can stay in battle mode with no hostile left to find. Looting through the inventory still works.
+  The game ends a battle only when no character on the map is hostile, wounded and hidden ones included.
+- A destroyed object leaves its shadow behind.
+
+### Not tested yet
+
+- A level built from a Blender-edited mesh.
 - Walkers attached from a new game (`patrols[].walkers`).
-- The editor's tick boxes for battle maps, as far as their effect in play goes.
 - Extracting the River Village zip into another copy of the game.
-
-The sector editor has been used in the browser (open, move, add a route, save, revert), and one route saved with
-it was walked in the game.
-
-### New
-
-- **Ravine Road, second design.** `mk_ravine` is 200 m: the squad arrives in the south and crosses a sheer ravine
-  by a causeway, a ford or a narrow gully to reach the houses in the north ([plan](docs/plans/ravine_road_v2.png),
-  keys in [docs/KIT.md](docs/KIT.md)). Built; not yet played. The other five battle maps are still small.
-- **Camera jumps.** Double-clicking a portrait and the "heard a noise" icon did nothing on every kit map. Fixed
-  and confirmed on `mk_ravine`; the other maps and River Village were rebuilt with it and have not been tried.
-- **Editable meshes.** `--save-mesh` and `--mesh`, described [below](#edit-the-geometry-in-blender-new).
-
-### Not known or not working
-
-- Whether the squad arrives at the entry point you chose (unverified).
-- Leaving a map through an exit point (untested).
-- Loading a save made before the town was installed (untested).
-- Fast turns on the kit's buildings (not tried).
 - Adding a map to an existing save from Lua gets the squad there but no squad interface, so it cannot be played
   ([AGENTS.md](AGENTS.md), "Lua and registering maps").
-- Loot and loading-screen pictures are not started.
-- A destroyed object leaves its shadow behind.
 
 ## What could be done next
 
-1. Fight a full battle on a kit map and check positions and walkers. To force a kit map, untick all of the
-   game's own maps in the editor.
-2. Play the redesigned Ravine Road, then give the other five the same treatment.
-3. Load a level built from a Blender-edited mesh.
-4. Load a save made before the install and see what breaks.
-5. Fix or explain the arrival point, and test leaving a map.
-6. Sharing for battle maps: `export.py` does not yet package the battle map list.
-7. Loot, loading pictures, fast turns on the kit's buildings.
-8. Longer term: find what brings up the squad interface, so that maps could reach existing saves.
+1. Bring the four 96 m battle maps up to size.
+2. Load a level built from a Blender-edited mesh.
+3. Sharing for battle maps: `export.py` does not yet package the battle map list.
+4. Loot and loading-screen pictures.
 
 ## What you need
 
@@ -187,7 +164,7 @@ python kit\quest.py layouts\village.json --no-fixes --install
 
 Then **start a new game**.
 
-### The village and all six battle maps
+### The village and six battle maps
 
 `quest.py` rebuilds the script whole, so it must be given **every** map that should be in the game, in one call.
 
@@ -204,8 +181,8 @@ if (-not $LASTEXITCODE) {
 }
 ```
 
-Then **start a new game**. The large ravine now in the working layout has not been built yet; leave
-`mk_ravine.json` out of `$maps` if you want only maps that have been built before.
+Then **start a new game**. Add `mk_depot.json`, `mk_harbor.json`, `mk_deaddrop.json` and `mk_deadlite.json` to
+`$maps` for the four newer maps; the large ones take longer to build.
 
 A build took about two minutes for a 96 m map.
 
@@ -352,7 +329,7 @@ The ready-made example: [River Village](examples/river-village/README.md), one z
 | [docs/KIT.md](docs/KIT.md) | the layout file and the build tools |
 | [docs/PIPELINE.md](docs/PIPELINE.md) | towns, characters, quests, battle maps, sharing |
 | [docs/EDITOR.md](docs/EDITOR.md) | the sector editor |
-| [docs/AGENT-MAPS.md](docs/AGENT-MAPS.md) | getting an agent to build a map, with sample prompts |
+| [docs/AGENT-MAPS.md](docs/AGENT-MAPS.md) | getting an agent to build a map: the steps in order, sample prompts |
 | [AGENTS.md](AGENTS.md) | the full procedure, engine facts and every failure met (written for an AI agent, readable by anyone) |
 | [docs/FORMATS.md](docs/FORMATS.md) | research notes on the file formats |
 | [docs/LIGHTING.md](docs/LIGHTING.md) | how a level is lit |
