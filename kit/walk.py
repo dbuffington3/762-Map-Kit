@@ -193,11 +193,62 @@ def door_links(positions, links, doors, margin=0.19):
     return out
 
 
-def shorten_at_doors(positions, links, doors, start, longest=8.0):
+def wall_links(positions, links, tris, longest=8.0):
+    """The long links that run through an upright face (a wall, a rock) at body height, both ways round, as a set
+    of (from, to).  A face crossed within 12 cm of its corner is let be: that is rounding a jamb."""
+    cells = collections.defaultdict(list)
+    for t in tris:
+        (ax, ay, az), (bx, by, bz), (cx, cy, cz) = t
+        u, v = (bx - ax, by - ay, bz - az), (cx - ax, cy - ay, cz - az)
+        n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        size = math.sqrt(sum(c * c for c in n))
+        if size < 1e-9 or abs(n[1]) / size > 0.3:
+            continue
+        for i in range(int(min(ax, bx, cx) // 4), int(max(ax, bx, cx) // 4) + 1):
+            for j in range(int(min(az, bz, cz) // 4), int(max(az, bz, cz) // 4) + 1):
+                cells[i, j].append((t, u, v))
+
+    def crosses(p, q):
+        steps = int(math.hypot(q[0] - p[0], q[2] - p[2]) // 2) + 1
+        near = {(int((p[0] + (q[0] - p[0]) * s / steps) // 4), int((p[2] + (q[2] - p[2]) * s / steps) // 4))
+                for s in range(steps + 1)}
+        way = (q[0] - p[0], q[1] - p[1], q[2] - p[2])
+        for up in (0.6, 1.2):
+            for cell in near:
+                for t, u, v in cells.get(cell, ()):
+                    h = (way[1] * v[2] - way[2] * v[1], way[2] * v[0] - way[0] * v[2], way[0] * v[1] - way[1] * v[0])
+                    det = u[0] * h[0] + u[1] * h[1] + u[2] * h[2]
+                    if abs(det) < 1e-9:
+                        continue
+                    s = (p[0] - t[0][0], p[1] + up - t[0][1], p[2] - t[0][2])
+                    a = (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]) / det
+                    if a < 0 or a > 1:
+                        continue
+                    r = (s[1] * u[2] - s[2] * u[1], s[2] * u[0] - s[0] * u[2], s[0] * u[1] - s[1] * u[0])
+                    b = (way[0] * r[0] + way[1] * r[1] + way[2] * r[2]) / det
+                    if b < 0 or a + b > 1:
+                        continue
+                    along = (v[0] * r[0] + v[1] * r[1] + v[2] * r[2]) / det
+                    if 0.001 < along < 0.999:
+                        x, z = p[0] + way[0] * along, p[2] + way[2] * along
+                        if min(math.hypot(x - c[0], z - c[2]) for c in t) > 0.12:
+                            return True
+        return False
+
+    out = set()
+    for k in range(len(links)):
+        for n in links[k]:
+            if k < n and math.dist(positions[k], positions[n]) > longest and crosses(positions[k], positions[n]):
+                out |= {(k, n), (n, k)}
+    return out
+
+
+def shorten_at_doors(positions, links, doors, start, longest=8.0, also=()):
     """Take out long links that a door is in the way of, wherever the short ones still get there: the game's own
     levels step through a doorway, and are not known to open a door for someone crossing half a street.  links:
     a list
-    of lists, sets or {neighbour: flag} dicts, changed in place.  Returns how many were taken out."""
+    of lists, sets or {neighbour: flag} dicts, changed in place.  also: more (from, to) pairs to take out on the
+    same terms, as wall_links() gives them.  Returns how many were taken out."""
     def cut(k, n):
         if isinstance(links[k], dict):
             return links[k].pop(n)
@@ -211,6 +262,7 @@ def shorten_at_doors(positions, links, doors, start, longest=8.0):
 
     blockers = door_links(positions, links, doors)
     long = {(k, n) for k, n in blockers if math.dist(positions[k], positions[n]) > longest}
+    long |= set(also)
     before = reachable(links, start)
     taken = {}
     for k, n in sorted(long):

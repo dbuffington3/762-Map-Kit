@@ -566,8 +566,11 @@ def build(layout_path, work, edited=None):
                          'walking grid coarser' % (name, len(points)))
     leaves = door_lines(geom_records)
     at = graph.pos if graph else [(p[0], ground.height(p[0], p[1]), p[1]) for p in points]
-    print('long links through doors taken out: %d' % walk.shorten_at_doors(at, graph.links if graph else links, leaves,
-                                                                         start))
+    stone = [tuple(r['shape'].verts[i] for i in face) for r in geom_records
+             if not (r['leaf'] or r['far'] or r.get('glass') or 'open' in r) for face in r['shape'].faces]
+    through = walk.wall_links(at, graph.links if graph else links, stone)
+    print('long links through doors or walls taken out: %d' % walk.shorten_at_doors(
+        at, graph.links if graph else links, leaves, start, also=through))
     if graph:
         blockers = walk.door_links(graph.pos, graph.links, leaves)
     else:

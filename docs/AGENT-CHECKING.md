@@ -37,6 +37,8 @@ python kit/check_links.py <map name>
   This failed once for every link longer than 24 m: the door search gave up on long links.
 - Long links through doorways are removed where short ones still get there (`walk.shorten_at_doors`), as the
   game's own levels step through a door.
+- Long links that run through walls or rock faces (`walk.wall_links`) are removed the same way. This shows
+  up most on sunken ground such as a ravine floor, where a link 40 m long can cut through a spur of rock.
 - "through a wall": read the names.  Loose props and doorframe corners are usually harmless; a house wall is not.
 - Passing the check is not proof.  In the game, order a man through each kind of doorway from far off and watch the
   door open.
