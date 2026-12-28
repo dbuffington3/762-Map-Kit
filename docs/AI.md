@@ -1,7 +1,7 @@
 # Enemy AI in 7.62 Hard Life
 
-What the AI does, what steers it, and what a modder can change. Researched 2026-12-27 by static reading of the
-program and data. **Nothing here was tested in game.**
+What the AI does, what steers it, and what a modder can change, from static reading of the program and data.
+**None of it has been confirmed by an experiment in the game** (section 13 lists the experiments).
 
 ## How to read the tags
 
@@ -149,7 +149,8 @@ camouflage = uniform part (0.35, x condition) + head item (0.1) + paint (0.05)
 
 The uniform and head parts use the better of `jungle value × sector jungle` and `urban value × sector urban`.
 A "full cover" suit uses a larger uniform part and ignores head and paint. **A sector not listed in the file
-counts as jungle 1.0, urban 0.0: a new map needs an entry.** GEG Redux ships its own version of this file.
+counts as jungle 1.0, urban 0.0.** The map kit adds no entry, so on a kit town urban patterns do nothing until you
+add one. GEG Redux ships its own version of this file.
 
 ## 3. Hearing
 
@@ -329,7 +330,8 @@ When fighting ends, a side is told to check the last enemy position (`AIEvent` c
 - Attack and retreat paths weigh exposure to the enemy through an "attack graph" built over the points
   (`CreateAttackGraph` 5e4ff0). **[I]**
 - Doors and ladders are part of path finding (`ModifyStepWithDoors` 581fc0, ladder handling in the motion
-  code), so the AI should use them like the player. Stairs are just linked points. **[I]**
+  code), so the AI should use them like the player. Stairs are just linked points. **[I]** (The kit's design guides advise
+stairs over ladders; how well the computer uses ladders is untested.)
 
 ## 9. Skills and difficulty
 
@@ -455,7 +457,7 @@ In order of value. Keep a save; change one thing at a time.
 | Try a lower `FastAICoeff` | easy |
 | Give elite units higher EyeSight and Stealth, grenades, optics and suppressors | easy |
 | Make walking audible at a few metres (needs the 0.1 m rule patched; the data file alone cannot) | moderate |
-| Add patrol paths and exit places to every new map; generate dense turn points | easy to moderate |
+| Give each map good patrol paths (the kit already writes exit places and turn points) | easy to moderate |
 | Scripted reinforcements on alarm, using Lua patrols or quest events | moderate |
 | Stronger raids and smarter attack timing in the quest script | moderate |
 | Raise or vary the retreat threshold by unit type | hard |
@@ -470,11 +472,3 @@ In order of value. Keep a save; change one thing at a time.
 - Whether the retail build matches the debug build used here.
 - The engine's patrol and auto-battle rules on the world map.
 - What `DetectFoldedFix` and `AIEventExtension` change in detail.
-
-## Public accounts
-
-Player guides and the manual describe time-based detection, the effect of camouflage, light and movement, and
-enemies that flank, patrol, suppress and retreat; a late patch is said to have added a faster, simpler AI
-calculation (probably `FastAI`). None of this was used as evidence above.
-[Manual](https://cdn.akamai.steamstatic.com/steam/apps/289890/manuals/manual_ENG.pdf),
-[Steam guide](https://steamcommunity.com/sharedfiles/filedetails/?id=464000118).

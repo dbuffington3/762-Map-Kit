@@ -1,6 +1,7 @@
 # What the shipped maps look like, measured
 
-Measured over the game's 48 levels with `study/measure.py` (medians leave out the two test levels).
+Measured over 46 of the game's levels with `study/measure.py` (48 measured; two test levels left out of the
+medians). The data is `study/levels.json`; `python study/summarise.py study/levels.json` prints the figures.
 
 | | median |
 |---|---|
@@ -11,14 +12,14 @@ Measured over the game's 48 levels with `study/measure.py` (medians leave out th
 | drawn area | 514 x 589 m |
 | walkable area | 197 x 194 m |
 | height range | 68 m |
-| lamps | 25, range 8, intensity 2, warm yellow to white |
+| lamps | about 25 per level, range 8, intensity 2, mostly warm yellow to white |
 
 ## Make-up of a map
 
-- By surface area: leaves 43 %, ground 23 %, background trees 5 %, ground grass 4 %, stone walls 3 %. The jungle
-  is most of what one sees.
-- Every real level blends three ground textures with a per-object `.GROUND` file.
-- Every level is ringed by terrain rising to about 50 m some 200 to 600 m out, dressed with flat tree pictures
+- By surface area: tree and bush leaves about half, ground about a quarter, background trees 5 %, stone walls 3 %.
+  The jungle is most of what one sees.
+- All 46 levels blend three ground textures with a per-object `.GROUND` file.
+- Levels are ringed by high ground well beyond the walking area, dressed with flat tree pictures
   (`plant_back@backtree_001`).
 - Walls repeat their texture every 2 to 5 m.
 

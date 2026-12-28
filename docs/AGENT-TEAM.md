@@ -1,8 +1,7 @@
 # Agent instructions: splitting the work among subagents
 
-How the town maps and their art were made with Claude Code: one main session that owns the game folder, and
-several subagents that each own part of the files. The prompts below are the ones used, with the project's own
-story and names taken out.
+One main session owns the game folder; several subagents each own part of the files. Suited to large jobs such as
+many town maps and their art.
 
 ## What you need installed
 
@@ -10,12 +9,11 @@ story and names taken out.
 |---|---|
 | Windows and your own copy of 7.62 Hard Life | everything; the level compiler is inside its program |
 | [Claude Code](https://claude.com/claude-code) | the agents |
-| Python 3, 64-bit (3.13 used), with `numpy` and `pillow` | the kit: `python -m pip install numpy pillow` |
-| PowerShell 7 (`pwsh`) | the scripts in `scripts/` |
-| Blender (5.x used) | light baking, and renders of props and characters |
+| Python 3, 64-bit, with `numpy` and `pillow` | the kit: `python -m pip install numpy pillow` |
+| PowerShell 7 (`pwsh`) | the level compiler and viewer scripts |
+| Blender | light baking, and renders of props and characters |
 | Git | the repository |
 | [762-Quest-Editor](https://github.com/dbuffington3/762-Quest-Editor) and Petra's E1PQuestTool | characters, quests, battle map list |
-| Microsoft Edge (optional) | turning the plan drawings into pictures |
 | A screen-control tool for the agent (optional) | playing a map in the game |
 
 See the [README](../README.md#what-you-need) for setting up the folders.
@@ -73,11 +71,10 @@ ASSETS-URBAN.md, KIT.md, FORMATS.md and kit\urban_prefabs.py, urban_props*.py, a
 2. Fix vehicles: prefer the game's own models (kit\gamevehicles.py reads them from the user's install); give ours
    correct wheels and texture mapping.
 3. Fix crate, box, barrel and container textures and scale.
-4. Add alley and street dressing: dumpsters, bins, rubbish, air conditioners, pipes, meters, cables, awnings,
-   pallets, carts, and a wall decal for graffiti, posters and stains.
+4. Add alley and street dressing where it is missing.
 Decals and small clutter must not block walking or make wall corners; stay under 65535 walking points.
 You own kit\urban_prefabs.py, urban_props*.py, assets.py, geom.py, gamevehicles.py and docs\ASSETS-URBAN.md.
-Run kit\urban_check.py on what you change.
+Run kit\urban_check.py and kit\urban_check_props.py on what you change.
 ```
 
 ### Landmarks
@@ -85,9 +82,9 @@ Run kit\urban_check.py on what you change.
 ```
 Build the landmarks each town needs to read as what it is (storage tanks, rail wagons, boats and jetties,
 graves, pipe racks, stadium stands, lighthouse, watchtowers, prison wall, cranes, market hall, fort walls),
-in new files kit\urban_props_landmarks.py. Cover heights must be real cover; climbable things need stairs.
-Expose them to kit\urban_mockup.py through COVER and BUILDINGS tables and document that in the module
-docstring early. Check each with kit\urban_check.py and kit\urban_check_props.py, render a preview sheet
+in kit\urban_props_landmarks.py. Cover heights must be real cover; climbable things need stairs.
+Expose them to kit\urban_mockup.py through the COVER and BUILDINGS tables described in the module
+docstring. Check each with kit\urban_check.py and kit\urban_check_props.py, render a preview sheet
 headless and fix what looks wrong. Names in the kit stay generic.
 ```
 
@@ -103,7 +100,7 @@ You own only <world>\layouts. Report code bugs, do not fix them. Keep <world>\no
 map, check, build, walking points, what is still wrong.
 ```
 
-To build many new maps, give each agent a range of numbers (say 2 to 22, and 23 to 44) and the plans for them.
+To build many new maps, give each agent a range of the plans.
 
 ### Clothing and faces
 

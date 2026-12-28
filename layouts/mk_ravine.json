@@ -3,7 +3,7 @@
  "seed": 7,
  "size": 250,
  "title": "Ravine",
- "game": {"id": "MkRavine", "battle": true, "visit": [134, 178]},
+ "game": {"id": "MkRavineTown", "battle": true, "visit": [134, 178]},
  "description": "A blank town battle map: ravine town. No characters or quests.",
  "rough": 0.0,
  "peak": 5.0,

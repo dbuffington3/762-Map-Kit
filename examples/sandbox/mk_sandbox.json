@@ -1,0 +1,25 @@
+{
+ "name": "mk_sandbox",
+ "seed": 1,
+ "size": 32,
+ "title": "Sandbox",
+ "description": "A ten-metre yard for trying what a script can do.",
+ "rough": 0,
+ "sparse": true,
+ "start": [0, -8],
+ "entries": [[0, -8]],
+ "exits": [[0, -12]],
+ "place": [
+  {"asset": "prison_wall", "at": [0, -5.5], "yaw": 0, "options": {"length": 5, "high": 2.8}},
+  {"asset": "stone_wall", "at": [0, 5], "yaw": 0, "options": {"length": 10}},
+  {"asset": "stone_wall", "at": [-5, 0], "yaw": 90, "options": {"length": 10}},
+  {"asset": "stone_wall", "at": [5, 0], "yaw": 90, "options": {"length": 10}}
+ ],
+ "game": {
+  "id": "SbYard",
+  "world": [430, 330],
+  "new_game": {"place": "start", "money": 100, "journal": "Sandbox.", "open_borders": true},
+  "places": {"start": [0, -8], "tester": [-1.5, -6.8], "victim_a": [-3, 2], "victim_b": [0, 3], "victim_c": [3, 2],
+             "victim_d": [-1, -0.5], "prop": [3, 0], "crate": [3, -2.5], "jeep": [-3, -2.5]}
+ }
+}

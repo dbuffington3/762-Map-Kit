@@ -13,7 +13,7 @@ it, say what is wrong, and finish it by hand. Read [KIT.md](KIT.md) for the layo
 | 3 | Design pass | [AGENT-DESIGN.md](AGENT-DESIGN.md) |
 | 4 | Offline checks, then show a plan or render | [AGENT-CHECKING.md](AGENT-CHECKING.md) |
 | 5 | People, quests, fights | [AGENT-STORY.md](AGENT-STORY.md), [AGENT-SCRIPTS.md](AGENT-SCRIPTS.md) |
-| 6 | With the game closed and backed up: `make_map.py --install`, then `quest.py --install` with every layout, then a new game | [PIPELINE.md](PIPELINE.md) |
+| 6 | With the game closed and backed up: install the map (`make_map.py`, or `urban_make_map.py` for a town of urban prefabs), then `quest.py --install` with every layout, then a new game | [PIPELINE.md](PIPELINE.md) |
 | 7 | Test in the game in order; fix; repeat | [AGENT-CHECKING.md](AGENT-CHECKING.md) |
 | 8 | Package | [AGENT-CHECKING.md](AGENT-CHECKING.md#packaging-for-other-players) |
 
@@ -53,7 +53,7 @@ Ask for a plan picture first. Changing a drawing is much quicker than rebuilding
 > check it, then build.
 
 An agent that can see images can read a sketch this way. The distances are its estimate, so give one known
-measurement. There is **no automatic height map import**: a grey-scale picture cannot yet be loaded as terrain.
+measurement. There is no automatic height map import: a grey-scale picture cannot be loaded as terrain.
 
 **Revise after playing**
 
@@ -73,14 +73,21 @@ degrees, 0 facing north.
 {"asset": "stone_wall", "at": [4, -18], "yaw": 0, "options": {"length": 8}}
 ```
 
-The assets: `shack house block_house longhouse stall watchtower well container plank_fence tin_fence stone_wall
-sandbags ruin_wall ruin column logstack stump boulder rock_cluster pebbles jungle_tree palm banana bush grass_tuft
-log crates drums tyres pallets table woodpile washing campfire pickup truck`.
+The plain assets (`kit/assets.py`): `shack house block_house longhouse stall watchtower well container plank_fence
+tin_fence stone_wall sandbags ruin_wall ruin column logstack stump boulder rock_cluster pebbles jungle_tree palm
+banana bush grass_tuft log crates stash_crate drums tyres pallets table woodpile washing campfire pickup truck`,
+and for decks and halls `stairs catwalk catwalk_stairs perch hall warehouse rack crate_row barrier stack open_box
+gantry ship forklift`. The town pieces are in [URBAN.md](URBAN.md) and [ASSETS-URBAN.md](ASSETS-URBAN.md).
 
-The game's own vehicles, read from your copy when the map is built: `ural ural_tent ural_open willys ford uaz btr
-btr40 hilux hummer huey`.  Prefer these to the kit's `pickup` and `truck`.
+The game's
+own vehicles (`ural ural_tent ural_open willys ford uaz btr btr40 hilux hummer huey`) are read from your copy when
+the map is built; prefer them to the kit's `pickup` and `truck`.
 
-`python kit/preview.py` draws a sheet of the kit's assets. Then rebuild with `make_map.py --install`.
+A contact sheet of the assets:
+
+```
+blender --background --factory-startup --python kit/preview.py -- <game> <texture cache folder> <out.png>
+```
 
 The sector editor moves fighters, entry and exit points and patrol routes, not scenery ([EDITOR.md](EDITOR.md)).
 Reshaping geometry in Blender is described in the [README](../README.md); no level built that way has been loaded
@@ -91,9 +98,3 @@ in the game.
 Town maps from street plans, parallel builds, the full rebuild and blanking a story town for sharing are in
 [AGENT-TOWN.md](AGENT-TOWN.md). Splitting that work among subagents, with the prompts and the tools to install,
 is in [AGENT-TEAM.md](AGENT-TEAM.md).
-
-## Not done yet
-
-- The plain kit assets are not graded as half or full cover (the urban props are, by measurement, not in a fight).
-- Height map or picture import as terrain.
-- Dragging scenery around in the browser editor.

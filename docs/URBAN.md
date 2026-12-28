@@ -1,74 +1,74 @@
 # Urban pieces and textures
 
-Prefabs and textures for Latin American towns, from tidy to shelled. They are in new files; nothing else in the
-kit changed.
+Prefabs and textures for Latin American towns, from tidy to shelled.
 
 | File | What it does |
 |---|---|
-| `kit/urban_textures.py` | textures drawn by code; registers them with the kit when imported |
-| `kit/urban_prefabs.py` | parametric buildings, streets, walls, furniture; registers them in `assets.ASSETS` |
-| `kit/urban_build.py` | `build.py` with the above registered: `python kit/urban_build.py <layout.json> <work>` |
-| `kit/urban_make_map.py` | `make_map.py` the same way (same options); not yet run |
+| `kit/urban_textures*.py`, `urban_signs.py`, `urban_graffiti.py` | textures drawn by code |
+| `kit/urban_prefabs.py` | parametric buildings, streets, walls, furniture; also loads `urban_fit.py` and every `urban_props*.py` |
+| `kit/urban_make_map.py` | `make_map.py` for town layouts (same options) |
+| `kit/urban_build.py` | the build stage it uses: `python kit/urban_build.py <layout.json> <work>` |
 | `kit/urban_check.py` | walk-grid checks for single prefabs or a whole layout |
-| `kit/urban_preview.py` | the preview sheet, rendered headless in Blender |
+| `kit/urban_preview.py` | a preview sheet, rendered headless in Blender |
 
-`kit/build.py` imports the prefabs, so the ordinary `build.py` and `make_map.py` know these names. The `urban_`
-wrappers also write any urban texture a layout names in `roads[].surface`, `blend_textures` or `hill_textures`.
-`preview.py` and `editor.py` have not been looked at for this.
+`kit/build.py` imports the prefabs, so the ordinary tools know these names too. Only `urban_build.py` (and so
+`urban_make_map.py` and `build_all.py`) also writes urban textures that a layout names in `roads[].surface`,
+`blend_textures` or `hill_textures`.
 
 Layout files name the prefabs like any asset:
 
 ```json
-{"asset": "shop_house", "at": [-10, 10.5], "yaw": 180, "options": {"sign": "PANADERIA LA CEIBA"}}
+{"asset": "shop_house", "at": [-10, 10.5], "yaw": 180, "options": {"sign": "PANADERIA LA ESQUINA"}}
 ```
 
 A prefab's front is +z; `"yaw": 180` turns it to face south. Sizes below are metres. Options left out are picked
-from the layout's seed.
+from the layout's seed. Props (square furniture, market, façade dressing, alley dressing, landmarks) are in
+[ASSETS-URBAN.md](ASSETS-URBAN.md).
 
 ## Laying out a town
 
-- Set `"rough": 0` and leave `relief` flat under paved areas. Buildings flatten their own ground; `street`,
+- Set `"rough": 0` and keep `relief` flat under paved areas. Buildings flatten their own ground; `street`,
   `paving`, walls and `city_block` do not, so `street` and `paving` are for flat ground only. On a slope use
-  `roads[].surface` with an `asphalt_*` or `cobbles` texture name (full name, e.g. `ground_mku_cobbles`).
-- Urban textures can also be named in `blend_textures`.
+  `roads[].surface` with an `asphalt_*` or `cobbles` texture, by full name (e.g. `ground_mku_cobbles`).
+- Use `"sparse": true`: every opening costs four turn points, and they are most of a town's walking points. The
+  65535-point limit and light-map space ([KIT.md](KIT.md)) are what bound a town's size.
 - Keep about 1.5 m between a roof stair and the next thing, then run
-  `python kit/urban_check.py --layout <layout.json> <scratch>`. It lists walking points nobody can reach and
-  wall corners without a turn point. `build.py` itself only reports a building nobody can enter.
-- A level holds 65535 walking points and the dense grid is one per square metre: up to about 240 x 240 m
-  without `"sparse": true` or `"spacing": 2`.
+  `python kit/urban_check.py --layout <layout.json> <scratch>`. It lists walking points nobody can reach.
+  `build.py` itself only reports a building nobody can enter.
 - Do not put a `street` under another at the same height; lay the crossing with `paving` at `lift` 0.03 and
-  `asphalt_zebra` strips at 0.045, as the demo does.
+  `asphalt_zebra` strips at 0.045.
 
 ## Buildings
 
-All are enterable except `city_block`. Walls are 3 m a storey; upper storeys are painted walls nobody can enter,
-and the game should hide them with the roof. "Exits" is what `urban_check.py` found: the number of outside doors
-each of which, alone, lets a fighter into the building.
+All are enterable except `city_block`. Walls are 3 m a storey; upper storeys are painted walls nobody can enter.
+"Ways in" is what `urban_check.py` finds on flat ground: the number of outside doors each of which, alone, lets a
+fighter in.
 
-| Prefab | Options (defaults) | Exits | What it is |
+| Prefab | Options (defaults) | Ways in | What it is |
 |---|---|---|---|
-| `shop_house` | `w=7, d=9, storeys=2, colour, wear, sign, awning, roof='flat'` (`'tile'`), `access=False, side_windows=False` | 2 | shop and store room; `access=True` needs `storeys=1`, `d >= 7`, and 1.35 m free on its right |
+| `shop_house` | `w=7, d=9, storeys=2, colour, wear, sign, awning, roof='flat'` (`'tile'`), `access=False, side_windows=False` | 2 | shop and store room; `access=True` (one storey only) adds an outside stair to the roof |
 | `roof_house` | `w=6, d=8, colour, wear` | 2 | two rooms, outside stair to a flat roof with a parapet |
-| `colonial_house` | `w=15, d=14, colour, wear` | 3 | rooms round an open patio, tiled roof; at least 13 x 13 |
-| `apartment` | `w=14, d=11, storeys=3, colour, wear` | 3 | four flats off a hallway with an exit at each end, plus the front door |
-| `office_block` | `w=16, d=12, storeys=3, colour, wear, sign` | 3 | five rooms off a through hallway |
+| `colonial_house` | `w=15, d=14, colour, wear` | 3 | rooms round an open patio, tiled roof |
+| `apartment` | `w=14, d=11, storeys=3, colour, wear` | 3 | flats off a hallway |
+| `office_block` | `w=16, d=12, storeys=3, colour, wear, sign` | 3 | rooms off a through hallway |
 | `brick_warehouse` | `w=18, d=13, high=5, brick, roof, sign` | 3 | great doors front and back, side door, stacks |
-| `church` | `w=10, d=18, high=6, colour, wear, tower=True` | 3 | nave with pews; the tower adds 3.2 m on the right |
-| `corner_bar` | `w=8, d=7.5, storeys=2, colour, wear, sign` | 3 | doors to two streets (front and right) and the yard |
-| `gas_station` | `w=8, d=5.5, colour, wear, sign` | 2 | shop, then canopy and pumps reaching 11 m in front of it |
-| `city_block` | `w=9, d=10, storeys=3, colour, ground='shopfront'` (`'windows'`, `'boarded'`), `upper, roof, signs=1` | none | solid mass to wall in a street; the cheapest way to make a town dense |
+| `church` | `w=10, d=18, high=6, colour, wear, tower=True` | 3 | nave with pews, tower at one side |
+| `corner_bar` | `w=8, d=7.5, storeys=2, colour, wear, sign` | 3 | doors to two streets and the yard |
+| `gas_station` | `w=8, d=5.5, colour='white', wear, sign` | 2 | shop, then canopy and pumps in front of it |
+| `city_block` | `w=9, d=10, storeys=3, colour, ground='shopfront'` (`'windows'`, `'boarded'`), `upper, roof='flat', signs=1` | none | a solid mass to wall in a street; the cheapest way to make a town dense |
 
 `colour`: `white cream ochre terracotta rose blue green yellow grey turquoise`. `wear`: `clean worn wrecked`.
-`sign`: one of `urban_textures.SIGNS` (16 invented names). `awning`: `red blue green yellow none`.
-`brick`: `red brown sooty`. `roof` (warehouse): `galv rust red green blue`.
+`sign`: one of `urban_textures.SIGNS` (16 names; see [ART-DIRECTION.md](ART-DIRECTION.md) for your own).
+`awning`: `red blue green yellow none`. `brick`: `red brown sooty`. `roof` (warehouse): `galv rust red green blue`.
+Two buildings of a map do not get the same shop sign (the fuel company's excepted).
 
 ## Ruins (open to the sky; not buildings to the game)
 
 | Prefab | Options | What it is |
 |---|---|---|
-| `ruined_house` | `w=8, d=9, colour, high=3.4, corner=6` | broken walls, two doorways and a breach, one tall corner, rubble |
+| `ruined_house` | `w=8, d=9, colour, high=3.4, corner=6` | broken walls, doorways and a breach, one tall corner, rubble |
 | `ruined_block` | `w=12, d=10, colour, storeys=3` | the same with burnt upper faces and hanging floors |
-| `ruined_church` | `w=10, d=16, colour` | uneven nave walls, the front still up, a tower stump |
+| `ruined_church` | `w=10, d=16, colour='cream'` | uneven nave walls, the front still up, a tower stump |
 | `rubble_pile` | `radius=1.6, high=1, burnt=False` | a mound; blocks its middle |
 
 For a damaged but roofed building use `wear='wrecked'`.
@@ -77,141 +77,136 @@ For a damaged but roofed building use `wear='wrecked'`.
 
 | Prefab | Options | What it is |
 |---|---|---|
-| `market_stall` | `cloth, wide=2.4` | canvas roof and a knee-high table |
+| `market_stall` | `cloth, wide=2.4` | canvas roof over a low table |
 | `market_stalls` | `count=4, rows=2, spacing=3.4, aisle=3` | rows facing each other |
-| `street_cart`, `kiosk` | `kiosk: colour, sign` | cart and umbrella; solid booth, full cover |
+| `street_cart`, `kiosk` | kiosk: `colour, sign` | the game's handcart with an umbrella; a solid booth |
 | `compound_wall` | `length=8, high=2.4, colour, wear, top='glass'` (`'rail'`, `'tile'`, `'none'`) | yard wall |
 | `gate` | `width=3.2, open=True, colour, high=2.8` | posts and iron leaves |
 | `low_wall` | `length=4, high=1.1, colour` | fire over it |
 | `railing` | `length=4, colour` | stops walking, not sight |
 | `balcony` | `width=3, height=3` | decoration; put its origin on a wall face |
-| `outside_stair` | `rise=3, width=1.2` | flight toward -z and a landing whose deck reaches 0.9 m to -x |
+| `outside_stair` | `rise=3, width=1.2` | a flight climbing towards -z and a landing whose deck reaches 0.9 m to -x |
 | `gallery` | `length=10, width=1.8, height=3` | walkway on posts with its own stair |
 
-No ladders are used anywhere. To join `outside_stair` to a roof or walkway, set `rise` to its height and overlap
-the two walking surfaces.
+No ladders are used. To join `outside_stair` to a roof or walkway, set `rise` to its height and overlap the two
+walking surfaces.
 
 ## Streets and furniture
 
-| Prefab | Options |
+| Prefab | Options (defaults) |
 |---|---|
 | `street` | `length=24, width=7, surface='asphalt_line', walk=2, walk_surface='sidewalk', sides='both'` (`'front'`, `'back'`, `'none'`). Runs along x. The centre line repeats every 4 m across, so keep `width` under 8 with `asphalt_line` |
 | `paving` | `w=8, d=8, surface='sidewalk', lift=0.04` |
-| `bench`, `planter` | `length` |
+| `bench` | `length=1.8` (the game's bench) |
+| `planter` | `length=2` |
 | `utility_pole` | `height=8, span=0` (wires run `span` towards +x) |
-| `street_lamp` | `height=4.5`; add a `lamps` entry at it for light |
+| `street_lamp` | `height=4.5` (the game's lamp); add a `lamps` entry at it for light |
 | `billboard` | `sign, width=5, height=3` |
 | `bollards` | `count=4, gap=1.5` |
 | `water_tank` | `height=2.2` |
-| `dumpster` | `colour` (half cover) |
-| `barricade` | `length=3.6` (about chest high) |
-| `bus_shelter`, `fountain` (`radius`), `monument`, `burnt_car`, `rubbish` | |
+| `dumpster` | `open` (the game's bin; `colour` is ignored) |
+| `barricade` | `length=3.6` |
+| `fountain` | `radius=1.8` |
+| `bus_shelter`, `monument`, `burnt_car`, `rubbish` | none |
+
+## Fitted pieces
+
+`kit/urban_fit.py` pieces are built in map orientation (`w` east-west, `d` north-south, front north) for any
+footprint: `fit_hall`, `fit_church`, `fit_tower`, `arcade`, `roof_stair`, `roof_link`, `cafe_table`, `fit_booth`,
+with `fit_bus` and `fit_crate`. Their options are in [ASSETS-URBAN.md](ASSETS-URBAN.md).
 
 ## Textures
 
-`urban_textures.T(key)` gives the file name; the preview sheet shows each. The start of a name sets how the game
-treats the surface (stone, metal, wood, ground, cloth, from `INI/PHYSMATERIALS`); this has not been tried in the
-game. All are 256 x 256 except `signs` (512 x 512).
+`urban_textures.T(key)` gives the file name. The start of a name (stone, metal, wood, ground, cloth) is meant to
+set how the game treats the surface; this is untested.
 
 | Keys | What |
 |---|---|
-| `plaster_<colour>_<wear>` | 30; one repeat is 3 x 3 m with the floor at the bottom |
-| `facade_<style>_<colour>` | 60; one 3 x 3 m bay: `windows balcony office boarded burnt shopfront` |
-| `brick_red/brown/pale/sooty`, `block`, `block_painted` | masonry |
+| `plaster_<colour>_<wear>`, also with `_b` and `_upper` | one repeat is 3 x 3 m with the floor at the bottom |
+| `facade_<style>_<colour>`, `facade_wide_<style>_<colour>` | styles `windows balcony office boarded burnt shopfront`; a 3 m bay, or four bays (6 x 6 m) |
+| `brick_red/brown/pale/sooty`, `block`, `block_painted`, `old_stone` | masonry |
+| `stone_light/dark/rose/white`, `bronze` | monuments |
 | `concrete_plain/stained/panels`, `tile_checker/red/pattern` | concrete, floor tiles |
 | `rooftile`, `rooftile_old`, `corrugated_galv/rust/red/green/blue`, `tar` | roofs |
-| `asphalt_plain/cracked/line/zebra`, `sidewalk`, `pavers`, `kerb`, `cobbles` | ground |
+| `asphalt_plain/cracked/line/zebra`, `sidewalk`, `pavers`, `kerb`, `cobbles`, `paving_light/terra/grey/dark/diamond/fan`, `soil`, `water` | ground |
 | `rubble`, `rubble_burnt` | heaps and ruin floors |
-| `shutter_green/blue/brown/red`, `roller`, `iron`, `paint_<red yellow blue green white>` | doors and metalwork |
-| `wood_bare/dark/green/blue`, `awning_red/blue/green/yellow`, `goods`, `signs` | planks, canvas, stock, lettering |
+| `shutter_green/blue/brown/red`, `roller`, `iron`, `rust`, `alum`, `grille`, `glass`, `paint_<red yellow blue green white>` | doors and metalwork |
+| `wood_bare/dark/green/blue`, `awning_red/blue/green/yellow`, `canvas_cream/red/green/blue/yellow`, `goods` | planks, canvas, stock |
+| `worn_<white red green blue yellow orange olive brown black>` | weathered paint |
+| `produce_orange/green/red/yellow/brown`, `flowers_red/pink/yellow/white/purple/flame`, `hedge` | stalls and planting |
+| `signs`, `posters`, `graffiti`, `wall_ads`, `bills`, `patches`, `grime`, `ground_stains` | atlases ([ART-DIRECTION.md](ART-DIRECTION.md)) |
+| `crate`, `crate_stencil`, `crate_lid`, `dumpster_green/blue/rust` | one picture per face |
+| `mural_coast`, `mural_people`, `clock`, `rose`, `niches`, `chimney` | single pictures |
 
-`signs` is an atlas of 16; `sign_uv(name)` gives a sign's rectangle. `block_painted`, `brick_pale`,
-`asphalt_cracked` and some colours are not used by any prefab unless asked for.
+`sign_uv(name)` gives a sign's rectangle in `signs`.
 
 ## How the pieces work
 
-- **Turn points.** `build.py` finds them from level-1 `solid` meshes. Real walls and cover are that kind; frames,
-  rails, stairs, furniture and signs are kind `trim`, drawn and shot-stopping but ignored for turn points.
-  Low things meant to have none (benches, pews, stall tables) are under 0.8 m.
-- **Rooftops** are walking decks, with the parapet at level 1 so its corners get turn points. The parapet will
-  probably stay visible when the roof under it is hidden.
-- **Stair feet** are listed in `doors`, which keeps scattered objects off the approach and keeps walking points
-  there on `sparse` maps. So `build.py`'s door count includes stairs. The kit's own `stairs` has no such entry;
-  on a sparse map check that its flight is still reachable.
+- **Turn points.** `build.py` finds them from level-1 `solid` meshes: real walls and cover. Frames, rails, stairs
+  and signs are kind `trim`, drawn and shot-stopping but ignored for turn points.
+- **Rooftops** are walking decks, with the parapet at level 1 so its corners get turn points.
+- **Stair feet** are listed with the doors, which keeps scattered objects off the approach and keeps walking
+  points there on `sparse` maps. So `build.py`'s door count includes stairs. The kit's own `stairs` has no such
+  entry; on a sparse map check that its flight is reachable.
 
 ## Doors and window glass
 
-Every door opening in an urban building gets a leaf the player can open, and every real window a pane. Written the
+Every door opening in an urban building gets a leaf the player can open, and every real window a pane, written the
 way the game's own levels write them:
 
-- A door is an `AnimatedMesh 2` record with two meshes, shut and open (`DOORSHARED`), in the render and the physics
-  index. `marks.cp` lists, for each walking link that crosses the shut leaf (within 0.19 m), a blocker: the door's
-  number among the AnimatedMesh records in physics order, and frame 2 meaning "open it first". `walk.door_links`.
-- A pane is a `WINDOW` record (`Transparent 1 "windows_black.tga"`). From the decompiled game: a bullet breaks it
-  and goes on, and walking is not affected. Whether a man sees through an unbroken pane has not been established.
-- `"working_doors": [x, z, radius]` in a layout: doors further off stand open and do not work. The most doors seen
-  in a shipped level is 91. Whether more is safe is untested; which doorways should have doors: [AGENT-DESIGN.md](AGENT-DESIGN.md#doors).
+- A door is an `AnimatedMesh 2` record with two meshes, shut and open (`DOORSHARED`), in the render and the
+  physics index. `marks.cp` lists, for each walking link that crosses the shut leaf, a blocker that means "open it
+  first" (`walk.door_links`).
+- A pane is a `WINDOW` record (`Transparent 1 "windows_black.tga"`). From the decompiled game, a bullet breaks it
+  and goes on, and walking is not affected. Whether a man sees through an unbroken pane is unknown.
+- `"working_doors": [x, z, radius]` in a layout leaves doors further off standing open. The most doors seen in a
+  shipped level is 91; whether more is safe is untested. Which doorways should have doors:
+  [AGENT-DESIGN.md](AGENT-DESIGN.md#doors).
 
-The format was read from shipped levels and the game's code; no level built this way has been run in the game yet.
+Opening kit doors and breaking kit panes in the game are untested.
 
 ## Checked, and not checked
 
-Checked by running the kit's walk grid (`urban_check.py`) on flat ground: every enterable prefab is entered
-through each of its outside doors separately, all indoor and roof points are reached, and no wall corner in open
-space lacks a turn point. The demo layout builds with dense and sparse grids with nothing unreachable, and its
-light map fits.
+In the game: buildings are entered and their roofs hide; fast turns work at corners and doorways; town buildings,
+streets, props and vehicles have been walked and fought over on a 240 m map.
 
-Not checked: anything in the game or its level compiler. That includes appearance, lettering direction, material
-sounds and penetration, roof hiding over upper storeys and parapets, the computer's use of the stairs and
-rooftops, fast turns, frame rate and walking on the paving (which lies 2 to 7 cm above the walkers' ground).
-Pieces on slopes are also untried.
+On flat ground with the kit's walk grid (`urban_check.py`), the nine enterable prefabs are entered through each
+outside door, all indoor and roof points are reached and no open wall corner lacks a turn point.
+
+Untested: most prefabs and town layouts one by one, material sounds and penetration, the computer's use of stairs
+and rooftops, pieces on slopes.
 
 ## Maps from mock-ups
 
-`kit/urban_mockup.py` turns a mock-up (a JSON street plan with building footprints, walls, cover and trees) into a
-layout:
+A mock-up is a JSON street plan: building footprints, roads, walls, cover, trees, relief. Write one in Python with
+`kit/plan.py` (`kit/plan_example.py` is a small one) and `python kit/plan_draw.py <plan.py> --out <folder>` draws
+it and writes the JSON. Then
 
     python kit/urban_mockup.py <mockup.json> [<layout.json>] [--name mk_town] [--no-backdrop]
 
-It keeps the street plan and footprints, fits a building to each footprint (`kit/urban_fit.py`), puts doors only
-where there is open ground outside, and rings the map with scenery blocks beyond the walking square. The mock-up
-format is only documented by the converter's code.
+keeps the street plan and footprints, fits a building to each footprint, puts doors only where there is open
+ground outside, and rings the map with scenery blocks beyond the walking square. A script of your own can add
+pieces through `convert`'s `overrides`, `keepouts` and `extra`.
 
 ### Relief, water and rails
 
 `kit/urban_terrain.py` turns `elevation`, `water`, `bridges` and `rails` into ground and pieces. A map with relief,
 water or bridges gets one height grid, a point every metre, carried in the layout as an entry of `plateaus`
-(`{"field": ...}`), and `"sheer": true`. `kit/urban_props_terrain.py` loads the module wherever the urban prefabs
-are, which teaches `kit/terrain.py` to read the grid, so `build.py`, `urban_check.py` and `urban_make_map.py` need
-nothing special.
+(`{"field": ...}`), and `"sheer": true`. The ordinary build tools read it.
 
 | In the mock-up | In the map |
 |---|---|
-| `retaining` lines (`drop`) | Sheer cliffs faced with masonry. Loose ends up to 24 m apart are one edge (where stairs and roads climb); a loose end within 30 m of the drawing's edge runs on to it |
-| `stairs` rectangles (`up`) | A ramp of ground with stone treads and side walls. Which side of a cliff is higher is read from these |
-| roads | A 1 in 4 ramp wherever a road crosses a change of level; paving is draped on the ground |
-| `contours` with no retaining wall within 10 m | A gentle bank (at most 1 in 5) up to the line's height |
-| buildings | The ground is levelled under each and a few metres around it, on its own side of any cliff |
-| `water` polygons | Ground 2.2 m down with a water surface over it; nobody can walk in it |
-| `bridges`, and roads crossing water without one | Walking decks with parapets, on land at both ends; the floor under a bridge over a gorge stays walkable |
+| `retaining` lines (`drop`) | Sheer cliffs faced with masonry. A gap of up to 24 m between loose ends counts as the same edge (where stairs and roads climb); a loose end within 30 m of the drawing's edge runs on to it |
+| `stairs` rectangles (`up`) | A ramp of ground with stone treads and side walls |
+| roads | A ramp where a road crosses a change of level; paving is draped on the ground |
+| `contours` with no retaining wall within 10 m | A gentle bank up to the line's height |
+| buildings | The ground is levelled under each, on its own side of any cliff |
+| `water` polygons | Ground 2.2 m down with a water surface; nobody can walk in it |
+| `bridges`, and roads crossing water without one | Walking decks with parapets |
 | `rails` | Ballast, sleepers and rails, low enough to step over |
 
-Cover, trees, poles, litter and yard walls are left out where they would stand in water or across a cliff, and the
-converter says which cover. It warns about a building across a change of level, a stair that joins nothing, and
-ground that no slope, stair or bridge leads to. `urban_check.py --layout` has the last word on reachability.
-
-Nothing here has been seen in the game: the look of the cliffs, treads and water, walking on stairs and bridge decks,
-bullets and sight over water, and frame rate are all untried. A grid drawn every metre makes large maps slow to
-build.
-
-The fitted pieces (`fit_hall`, `fit_church`, `fit_tower`, `arcade`, `roof_stair`, `roof_link`, `fit_booth` and so
-on) are built in map orientation: `w` is east-west, `d` north-south, front is north.
-
-`kit/build.py` imports the urban prefabs itself, so these layouts build with the ordinary `build.py` and
-`make_map.py`. A place in `game.places` may have a third number, its height above the ground (a roof).
-
-### What it costs
-
-Keep wall corners down: every opening costs four turn points, and they are most of a town's walking points. A town
-needs `"sparse": true`. `"sheer": true` on a flat map changes nothing in the result but makes the ground heights
-much quicker to look up, which the thinning does millions of times.
+Cover that would stand in water or across a cliff is left out, and the converter says which. It warns about a
+building across a change of level, a stair that joins nothing and ground nothing leads to.
+`urban_check.py --layout` has the last word on reachability; several town maps with cliffs or water still have
+unreachable points or corners without a turn point. A grid drawn every metre makes large maps slow to build.
+The look of cliffs, treads and water, and bullets and sight over water, are untested.

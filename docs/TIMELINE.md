@@ -5,31 +5,30 @@ The current state is in the [README](../README.md).
 
 ## 2026-12-28
 
-- **Played in the game:** Ravine Road (redesigned), Depot Nine, Harbour Seven and a 240 m town map with the town
-  buildings, props and the game's vehicles.
-- A long scripted story played from New Game to its ending: conversations, calls, hiring, fights, timed police.
-- **Confirmed in the game:** arrival at the chosen entry point, leaving through an exit, and fast turns on the
-  kit's buildings.
-- Items marked "not yet played" or "not yet seen" below were written before these runs; the README has the current
-  state.
+- **Played in the game:** Gorge Road (redesigned), Depot, Harbor and a 240 m town map with the town buildings, props
+  and the game's vehicles. A long scripted story from New Game to its ending: conversations, calls, hiring, fights,
+  timed police.
+- **Confirmed in the game:** arrival at the chosen entry point (the earlier scattering is fixed), leaving through an
+  exit, roof hiding and fast turns on the kit's buildings.
+- **Own world map** seen in the game: picture, squares, hidden originals parked at sea, the army checkpoint removed,
+  and an ambush on a town map. A 2048 picture wraps at 3840x2160; 4096 fixed it.
+- Blank town maps under short names, street-plan tools, parallel builds, new signs and graffiti, a uniforms tool,
+  guides for splitting the work among subagents.
+- Long walking links through doors, walls and rock faces are removed; before this people walked through shut doors.
+- Spawned squads are made to fight with `BecomeEnemy` and the active list; `BecomeHostile` had left them neutral.
+- The dirt level and per-map shop names had never reached a built map (set after the textures were painted). Fixed.
+- All documents rewritten to the current state; `docs/OVERVIEW.md` (the record of the first hand-made map) removed.
 
-## New on 2026-12-26, after the last commit
+## 2026-12-26, later
 
-- Larger, sloped battle maps. The owner found the first six too small and flat next to the game's own.
-  `mk_gorge` was rebuilt at 200 m with a new `relief` layout key. Played: the slopes and walking routes worked, but
-  cover was sparse and the ravine posed no tactical problem. The other five are still 96 m.
-- **Ravine Road redesigned** from a plan (`docs/plans/ravine_road_v2.png`): the ravine now cuts across the route,
-  with a causeway, a ford and a gully, a paved road, houses on both sides, walls and wrecks. New layout keys
-  `sheer`, `roads[].flat` and `surface`, `channels[].bridges` and `ramps`, `exits`. Not yet played.
-- **Fixed:** the camera would not jump to a character or a noise on any kit map (grid speck beyond the camera
-  box, `docs/FORMATS.md`). Confirmed on `mk_gorge`; the other maps were rebuilt with it and have not been tried.
-- Boundary hills: the tree and leaf cards are off by default (`forest` brings them back) and the hills are one
-  surface blending grass, rock and undergrowth. Not yet seen in the game.
-- The game's own vehicles (Ural, Willys, Ford, UAZ, BTR, Hilux, Hummer, Huey) can be placed, and replaced the
-  kit's trucks in the layouts. Not yet seen in the game.
-- Agent guide with sample prompts (`docs/AGENT-MAPS.md`).
-- Editable geometry: `make_map.py --save-mesh` writes `meshes\<name>.glb` and `<name>.mesh.json` for Blender,
-  `--mesh` builds from an edited one (`kit/meshfile.py`). Tried through Blender, not yet loaded in the game.
+- Larger, sloped battle maps: the first six were too small and flat. `mk_gorge` rebuilt at 200 m with `relief`, then
+  redesigned from a plan (`docs/plans/ravine_road_v2.png`): ravine across the route, causeway, ford and gully.
+- Fixed: the camera would not jump to a character or noise (grid speck beyond the camera box).
+- Boundary hills drawn as one blended surface; tree cards off by default. The game's own vehicles can be placed.
+- Editable geometry through Blender (`--save-mesh`, `--mesh`); not loaded in the game.
+- Ground colours changed to sandy dirt and olive grass. Sparse walking grid first tried on Dead Drop (3,163 points
+  against 30,518).
+- AI behaviour studied by static reading of the program and data (`docs/AI.md`).
 
 **Converting Brigade E5 maps (experimental)**
 
@@ -40,7 +39,7 @@ The current state is in the [README](../README.md).
 
 **Dead Drop**
 
-- A new original battle map, `layouts/mk_deaddrop.json`: see "Dead Drop" in `KIT.md`. Not yet played.
+- A new original battle map, `layouts/mk_deaddrop.json`: see "Dead Drop" in `KIT.md`.
 
 ## 2026-12-26
 
@@ -92,3 +91,6 @@ The current state is in the [README](../README.md).
 
 - First commit: an original map compiled with the compiler still inside the game and put on the world map
   (Shanty Town). Walking, buildings and fast turns were confirmed on it in the game.
+- The hand-made route that preceded the kit: the retail compiler's first test floor (2026-12-24); walking needed our
+  own linked grid at y = -8.2 and a LEVELCAMPHYS box; the first town registration borrowed the Secret Sector's script
+  object, replaced by each town's own (`kit/quest.py`).
