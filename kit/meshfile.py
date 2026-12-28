@@ -26,6 +26,17 @@ def sidecar(path):
 
 
 # ------------------------------------------------------------------------------------------- writing
+def _about(r):
+    """What the .glb itself does not hold.  A door's open frame is kept here: move a door in an editor and it has to
+    be moved in here as well."""
+    out = {k: r[k] for k in ('words', 'group', 'far', 'leaf', 'texture')}
+    if 'open' in r:
+        out.update(swing=r['swing'], open=[r['open'].verts, r['open'].uvs, r['open'].faces])
+    if r.get('glass'):
+        out['glass'] = True
+    return out
+
+
 def save(path, records, doors):
     """records: dicts with name, words, group, far, leaf, texture and shape (a geom.Mesh, map coordinates)."""
     blob, views, accessors, meshes, nodes, materials = bytearray(), [], [], [], [], {}
@@ -76,8 +87,8 @@ def save(path, records, doors):
         f.write(struct.pack('<4sII', b'glTF', 2, 28 + len(text) + len(blob)))
         f.write(struct.pack('<I4s', len(text), b'JSON') + text + struct.pack('<I4s', len(blob), b'BIN\0') + blob)
     with open(sidecar(path), 'w', encoding='utf-8') as f:
-        json.dump({'records': {r['name']: {k: r[k] for k in ('words', 'group', 'far', 'leaf', 'texture')}
-                               for r in records}, 'doors': [list(d) for d in doors]}, f, separators=(',', ':'))
+        json.dump({'records': {r['name']: _about(r) for r in records}, 'doors': [list(d) for d in doors]},
+                  f, separators=(',', ':'))
 
 
 # ------------------------------------------------------------------------------------------- reading
@@ -164,6 +175,12 @@ def load(path):
                 records.append({'name': name, 'words': info['words'], 'far': info['far'], 'leaf': info['leaf'],
                                 'group': tuple(info['group']) if info['group'] else None, 'texture': texture,
                                 'shape': shape})
+                if info.get('glass'):
+                    records[-1]['glass'] = True
+                if 'open' in info:
+                    opened = geom.Mesh()
+                    opened.verts, opened.uvs, opened.faces = ([tuple(v) for v in part] for part in info['open'])
+                    records[-1].update(open=opened, swing=info['swing'])
         for child in node.get('children', []):
             walk_nodes(child, here)
 

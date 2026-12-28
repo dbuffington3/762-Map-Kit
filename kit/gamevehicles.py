@@ -84,7 +84,8 @@ def read(name):
 # layout asset name: model in the game
 MODELS = {'ural': 'URAL_0', 'ural_tent': 'URAL_TENT_0', 'ural_open': 'URAL_OPEN_0', 'willys': 'WILLYS_0',
           'ford': 'FORD_0', 'uaz': 'UAZ_469_0', 'btr': 'BTR_0', 'btr40': 'BTR40_0', 'hilux': 'HILUX_0',
-          'hummer': 'HUMMER_0', 'huey': 'UH-1'}
+          'hummer': 'HUMMER_0', 'huey': 'UH-1', 'chevi': 'CHEVI_0', 'benz': 'BENZ_0', 'gaz': 'GAZ_0',
+          'police': 'POLICECAR_0', 'ural_civ': 'URAL_CIV_0', 'unimog': 'UNIMOG_0'}
 
 
 def vehicle(model):

@@ -42,7 +42,12 @@ The four 96 m maps are too small and flat next to the game's own (see [docs/STYL
 - Walking, height changes, ramps, slopes, enterable buildings with roof hiding, camera jumps.
 - Corner and doorway fast turns, on the kit's buildings too.
 - The squad arrives at the entry point you chose, and leaving through an exit point works.
-- A new town on the world map: travel to it, enter screen with minimap, squad loads and moves around.
+- Town buildings, streets, props and the game's own vehicles, on a 240 m town map walked and fought over.
+- A new town on the world map, and a new campaign start: New Game puts the squad at a chosen place with its own
+  money, gear and journal entry.
+- A long scripted story played from start to end: timed events, conversations with several speakers, calls from
+  people who are not on the map, hiring mercenaries with their own inventories, squads that turn hostile and fight,
+  police who arrive after a delay, journal entries and objectives.
 - River Village in a new game, from arrival to reward.
 - A save made before extra maps were added still loads and enters the town.
 - An ambush picking a kit battle map.
@@ -52,6 +57,7 @@ The four 96 m maps are too small and flat next to the game's own (see [docs/STYL
 
 - The screen can stay in battle mode with no hostile left to find. Looting through the inventory still works.
   The game ends a battle only when no character on the map is hostile, wounded and hidden ones included.
+- A friendly person put on the map in the middle of a fight can come in hostile.
 - A destroyed object leaves its shadow behind.
 
 ### Not tested yet
@@ -59,15 +65,17 @@ The four 96 m maps are too small and flat next to the game's own (see [docs/STYL
 - A level built from a Blender-edited mesh.
 - Walkers attached from a new game (`patrols[].walkers`).
 - Extracting the River Village zip into another copy of the game.
+- The [story-town example](examples/story-town/README.md), though its techniques are the ones proven above.
 - Adding a map to an existing save from Lua gets the squad there but no squad interface, so it cannot be played
   ([AGENTS.md](AGENTS.md), "Lua and registering maps").
 
 ## What could be done next
 
-1. Bring the four 96 m battle maps up to size.
-2. Load a level built from a Blender-edited mesh.
-3. Sharing for battle maps: `export.py` does not yet package the battle map list.
-4. Loot and loading-screen pictures.
+1. Hills, water and rail lines in the town map converter, then more town maps.
+2. Bring the four 96 m battle maps up to size.
+3. Load a level built from a Blender-edited mesh.
+4. Sharing for battle maps: `export.py` does not yet package the battle map list.
+5. Loot and loading-screen pictures.
 
 ## What you need
 
@@ -330,6 +338,13 @@ The ready-made example: [River Village](examples/river-village/README.md), one z
 | [docs/PIPELINE.md](docs/PIPELINE.md) | towns, characters, quests, battle maps, sharing |
 | [docs/EDITOR.md](docs/EDITOR.md) | the sector editor |
 | [docs/AGENT-MAPS.md](docs/AGENT-MAPS.md) | getting an agent to build a map: the steps in order, sample prompts |
+| [docs/AGENT-DESIGN.md](docs/AGENT-DESIGN.md) | making a map look and play right |
+| [docs/AGENT-CHECKING.md](docs/AGENT-CHECKING.md) | offline checks, in-game test order, pitfalls, packaging |
+| [docs/AGENT-STORY.md](docs/AGENT-STORY.md) | characters, dialogue, quests, squads, hiring, inventories |
+| [docs/AGENT-SCRIPTS.md](docs/AGENT-SCRIPTS.md) | timed events, scripted deaths, popups, exits, New Game, Lua |
+| [examples/story-town](examples/story-town/README.md) | a small scripted story to copy (the example itself has not been played) |
+| [docs/URBAN.md](docs/URBAN.md), [docs/ASSETS-URBAN.md](docs/ASSETS-URBAN.md) | town buildings with doors and windows; props |
+| [docs/AI.md](docs/AI.md) | what the enemy AI does |
 | [AGENTS.md](AGENTS.md) | the full procedure, engine facts and every failure met (written for an AI agent, readable by anyone) |
 | [docs/FORMATS.md](docs/FORMATS.md) | research notes on the file formats |
 | [docs/LIGHTING.md](docs/LIGHTING.md) | how a level is lit |

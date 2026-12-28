@@ -54,6 +54,8 @@ class Piece:
     def __init__(self, building=False):
         self.building = building
         self.meshes, self.solids, self.doors = {}, [], []
+        self.leaves = []                    # doors that open: (hinge, shut end, open end, height, texture)
+        self.panes = []                     # window glass: (one foot, other foot, sill, head, level)
         self.footprint = None               # (x0, z0, x1, z1) of the floor, buildings only
         self.decks = []                     # raised walking surfaces: (centre line start, end) as (x, y, z), width
         self.hollow = False                 # a building so large that loose things are scattered inside it
@@ -132,6 +134,8 @@ class Piece:
             px, pz = turn(dx, dz, yaw)
             qx, qz = turn(ox, oz, yaw)
             out.doors.append((px + x, pz + z, qx, qz))
+        out.leaves = [(move(a), move(b), move(c), h, tex) for a, b, c, h, tex in self.leaves]
+        out.panes = [(move(a), move(b), s + y, h + y, level) for a, b, s, h, level in self.panes]
         for a, b, wide in self.decks:
             out.decks.append((move(a), move(b), wide))
         if self.footprint:

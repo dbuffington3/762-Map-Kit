@@ -35,7 +35,7 @@ SUN = {5: (-0.52, 0.0, 0.854), 6: (-0.344, 0.312, 0.885), 7: (-0.149, 0.590, 0.7
 def occluders(src):
     verts, faces = [], []
     for r in xmesh.records(src, 'PhysicsGeom'):
-        if SKIP.search(r['words']) or ' GRADIENT ' in r['line']:     # an overlay must not shade what it lies on
+        if SKIP.search(r['words']) or ' GRADIENT ' in r['line'] or ' WINDOW' in r['words']:     # an overlay must not shade what it lies on
             continue
         v, f, _, texture = xmesh.read_mesh(r['path'])
         if SKIP.search(texture) or SKIP.search(r['name']):

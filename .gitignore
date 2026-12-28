@@ -14,3 +14,11 @@ decomp*/
 
 # your own folders (see mapkit.example.ini)
 mapkit.ini
+
+# your own campaign: stories, its town and its names stay out of the kit
+kit/urban_names.py
+kit/urban_plaza.py
+kit/urban_prologue.py
+kit/story_mk_*
+kit/mk_prologue*
+layouts/mk_prologue.json

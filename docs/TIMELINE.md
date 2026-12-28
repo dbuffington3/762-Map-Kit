@@ -5,7 +5,9 @@ The current state is in the [README](../README.md).
 
 ## 2026-12-28
 
-- **Played in the game:** Ravine Road (redesigned), Depot Nine and Harbour Seven.
+- **Played in the game:** Ravine Road (redesigned), Depot Nine, Harbour Seven and a 240 m town map with the town
+  buildings, props and the game's vehicles.
+- A long scripted story played from New Game to its ending: conversations, calls, hiring, fights, timed police.
 - **Confirmed in the game:** arrival at the chosen entry point, leaving through an exit, and fast turns on the
   kit's buildings.
 - Items marked "not yet played" or "not yet seen" below were written before these runs; the README has the current

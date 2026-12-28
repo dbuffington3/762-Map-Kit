@@ -148,17 +148,17 @@ def texels(tri2d):
 
 def main(src, density=4.0):
     charts = []
-    for r in xmesh.records(src):
+    for r, frame, path in [(r, k, p) for r in xmesh.records(src) for k, p in enumerate(r['frames'])]:
         if 'SELF_ILLUMINATION' in r['words']:
             continue                                        # foliage: drawn at full brightness
-        verts, faces, vnormals, texture = xmesh.read_mesh(r['path'])
+        verts, faces, vnormals, texture = xmesh.read_mesh(path)
         normals, _ = xmesh.face_normals(verts, faces, vnormals)
         for group in charts_of(verts, faces, normals):
             n = normals[group].mean(axis=0)
             n /= max(np.linalg.norm(n), 1e-9)
             u, v = axes(n)
             tri = verts[faces[group]]
-            charts.append({'name': r['name'], 'faces': group, 'tri': tri, 'normal': n,
+            charts.append({'name': r['name'], 'frame': frame, 'faces': group, 'tri': tri, 'normal': n,
                            'flat': np.stack((tri @ u, tri @ v), axis=-1),
                            'ground': texture.lower().startswith('ground'), 'far': 'Far' in r['name']})
     # a big map cannot have the full resolution: start near what fits, or every step down is a whole layout again
@@ -186,7 +186,7 @@ def main(src, density=4.0):
         low = c['flat'].min(axis=(0, 1))
         coords = (c['flat'] - low) * d + (px + PAD + 0.5, py + PAD + 0.5)
         for f, tri, at in zip(c['faces'], c['tri'], coords):
-            order.setdefault(c['name'], []).append((f, page, tri, at / PAGE))
+            order.setdefault((c['name'], c['frame']), []).append((f, page, tri, at / PAGE))
             found = texels(at)
             if found is None:
                 continue
@@ -200,9 +200,9 @@ def main(src, density=4.0):
             index.append(page * PAGE * PAGE + y * PAGE + x)
             position.append(bary @ tri)
             normal.append(np.tile(c['normal'], (len(x), 1)))
-    for name, entries in order.items():
+    for (name, frame), entries in order.items():
         entries.sort(key=lambda e: e[0])
-        lines.append('Object "mat_%s" Frame 0 map %d' % (name.replace('.', '_'), entries[0][1]))
+        lines.append('Object "mat_%s" Frame %d map %d' % (name.replace('.', '_'), frame, entries[0][1]))
         for _, _, tri, uv in entries:
             lines.append('tri ' + '  '.join('%.6f %.6f %.6f %.6f %.6f' % (tuple(p) + tuple(t))
                                             for p, t in zip(tri, uv)))

@@ -147,7 +147,97 @@ def reachable(links, start):
     return seen
 
 
-def marks(points, links, height, move):
+def _gap(a, b, c, d):
+    """Distance between the segments a-b and c-d on the ground."""
+    def side(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    if side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0:
+        return 0.0
+    def near(p, u, v):
+        dx, dz = v[0] - u[0], v[1] - u[1]
+        t = max(0.0, min(1.0, ((p[0] - u[0]) * dx + (p[1] - u[1]) * dz) / (dx * dx + dz * dz or 1.0)))
+        return math.dist(p, (u[0] + dx * t, u[1] + dz * t))
+    return min(near(a, c, d), near(b, c, d), near(c, a, b), near(d, a, b))
+
+
+def door_links(positions, links, doors, margin=0.19):
+    """{(point, neighbour): [(door number from 1, frame)]}: which links a door is in the way of, shut (frame 0)
+    or open (frame 1).  positions: (x, height, z); doors: build.door_lines().  The game's own levels mark every
+    link that passes within 0.15 m of the leaf, and open a door (or shut it) to use one."""
+    near = collections.defaultdict(list)
+    for number, (hinge, shut, swung, foot, tall) in enumerate(doors, 1):
+        for i in range(int((hinge[0] - 4) // 4), int((hinge[0] + 4) // 4) + 1):
+            for j in range(int((hinge[1] - 4) // 4), int((hinge[1] + 4) // 4) + 1):
+                near[i, j].append((number, hinge, shut, swung, foot, tall))
+    out = {}
+    for k, others in enumerate(links):
+        x, y, z = positions[k]
+        for n in others:
+            u, v, w = positions[n]
+            steps = int(math.dist((x, z), (u, w)) / 2) + 1        # however long the link is
+            cells = {(int((x + (u - x) * s / steps) // 4), int((z + (w - z) * s / steps) // 4))
+                     for s in range(steps + 1)}
+            found = set()
+            for cell in cells:
+                for number, hinge, shut, swung, foot, tall in near.get(cell, ()):
+                    if not foot - 1.0 < (y + v) / 2 < foot + tall - 0.5:
+                        continue
+                    if _gap((x, z), (u, w), hinge, shut) < margin:
+                        found.add((number, 0))
+                    # the open leaf stands along the jamb: by the hinge it would catch every walk through
+                    root = (hinge[0] + (swung[0] - hinge[0]) * 0.35, hinge[1] + (swung[1] - hinge[1]) * 0.35)
+                    if _gap((x, z), (u, w), root, swung) < 0.12:
+                        found.add((number, 1))
+            if found:
+                out[k, n] = sorted(found)
+    return out
+
+
+def shorten_at_doors(positions, links, doors, start, longest=8.0):
+    """Take out long links that a door is in the way of, wherever the short ones still get there: the game's own
+    levels step through a doorway, and are not known to open a door for someone crossing half a street.  links:
+    a list
+    of lists, sets or {neighbour: flag} dicts, changed in place.  Returns how many were taken out."""
+    def cut(k, n):
+        if isinstance(links[k], dict):
+            return links[k].pop(n)
+        links[k].remove(n)
+
+    def join(k, n, flag):
+        if isinstance(links[k], dict):
+            links[k][n] = flag
+        else:
+            (links[k].add if isinstance(links[k], set) else links[k].append)(n)
+
+    blockers = door_links(positions, links, doors)
+    long = {(k, n) for k, n in blockers if math.dist(positions[k], positions[n]) > longest}
+    before = reachable(links, start)
+    taken = {}
+    for k, n in sorted(long):
+        if k > n or (n, k) not in long:
+            continue
+        taken[k, n] = (cut(k, n), cut(n, k))
+    after = reachable(links, start)
+    while before - after:                       # put back whatever was the only way somewhere
+        for k, n in sorted(taken):
+            if (k in after) != (n in after):
+                there, back = taken.pop((k, n))
+                join(k, n, there)
+                join(n, k, back)
+                break
+        else:
+            break
+        after = reachable(links, start)
+    return len(taken)
+
+
+def link_record(other, pairs, flag=0):
+    """One link in the compiler's source form: neighbour, unnamed, the doors in the way, no middle points."""
+    return struct.pack('<iBi', other, 0, len(pairs)) + b''.join(struct.pack('<ii', *p) for p in pairs) \
+        + struct.pack('<iB', 0, flag)
+
+
+def marks(points, links, height, move, blockers={}):
     """move: (dx, dy, dz) from map coordinates to world coordinates."""
     out = [struct.pack('<fi', -1.0, len(points))]
     for x, z, normals, number, flags in points:
@@ -156,5 +246,5 @@ def marks(points, links, height, move):
     out.append(struct.pack('<i', len(points)))
     for k, near in enumerate(links):
         out.append(struct.pack('<ii', k, len(near)))
-        out += [struct.pack('<iBiiB', j, 0, 0, 0, 0) for j in near]
+        out += [link_record(j, blockers.get((k, j), ())) for j in near]
     return b''.join(out)

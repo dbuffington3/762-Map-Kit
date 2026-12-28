@@ -43,8 +43,8 @@ set `MAPKIT_GAME` if the game is not in the default Steam folder.  A built level
 it only with people who own the game.  They are scenery: they cannot be driven, and whether shooting one damages
 it has not been tried (it is not the game's destructible object).
 
-`--save-mesh` copies these models into the `.glb` along with everything else, so do not commit or share a saved
-mesh of a map that has them. The saved `meshes/mk_ravine.glb` in this repository was made before Ravine Road
+`--save-mesh` copies these models into the `.glb` along with everything else, which is fine to commit or share:
+it is only usable by people who already own the game. The saved `meshes/mk_ravine.glb` in this repository was made before Ravine Road
 got its vehicles and new ground, so building from it gives the older map.
 
 ## Converting a Brigade E5 map (experimental)
@@ -203,3 +203,9 @@ group or `StairEdges` entry (those are for ladders, which the computer's fighter
 ## The assets
 
 ![The kit assets](images/kit-assets.png)
+
+## Named places on the minimap
+
+`"map_places": [[x, z, width, depth, "Name"]]` in a layout (metres) names a rectangle of the in-map minimap: the name
+shows when the mouse is over it.  `make_map.py --install` writes it into the sector's `.ini`.  Read in the engine's
+code and shipped sector files; not yet checked in game.  No call that draws a visible pin there has been found.

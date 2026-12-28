@@ -7,6 +7,7 @@ Without --install nothing in the game changes.  The script's start-up code regis
 appears only in a NEW GAME started afterwards.
 """
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -59,8 +60,11 @@ class Module:
             'conv': 1 + max(int(n) for n in re.findall(r'^\s*conv (\d+)\b', both, re.M)),
             'room': 1 + max(int(n) for n in re.findall(r'^room "[^"]*" id=(\d+)', both, re.M)),
         }
-        self.event = max([int(n) for n in re.findall(r'on_event\^?\(-(\d+),', text)] + [0]) + 100
+        # The number of a timed event is packed: bit 0 makes it repeat for ever, bit 1 delays reading its
+        # arguments, the rest names it.  Only multiples of 4 are plain one-shots (docs/AGENT-SCRIPTS.md).
+        self.event = (max([int(n) for n in re.findall(r'on_event\^?\(-(\d+),', text)] + [0]) + 100) // 4 * 4
         self.rooms, self.top, self.initial = [], [], []
+        self.start = None                   # lines that take over New Game, if a layout asks
 
     def take(self, kind):
         if kind in self.next:
@@ -82,8 +86,21 @@ class Module:
         self.top.append('phrase %d "%s" [locals: ints=0, strs=0, objs=0] {\n%s\n}\n' % (number, name, '\n'.join(body)))
         return 'Phrase^[%d:%s]' % (number, name)
 
+    def new_game(self, text):
+        """Put our lines where the game's "Start game" step is.  Hard Life already replaces the base game's step
+        7708 with one of its own; that one's body is rewritten."""
+        found = re.search(r'^replace phrase 7708 -> (\d+);', text, re.M)
+        if not found:
+            raise SystemExit('the quest script has no New Game step to take over')
+        body = ''.join('    %s\n' % line for line in self.start)
+        text, done = re.subn(r'(?ms)^(phrase %s [^\n]*\{\n).*?^\}\n' % found[1],
+                             lambda m: m[1] + body + '}\n', text, count=1)
+        if not done:
+            raise SystemExit('could not find the New Game step')
+        return text
+
     def result(self):
-        text = self.text
+        text = self.text if self.start is None else self.new_game(self.text)
         counts = ', '.join('%s=%d' % kv for kv in self.count.items())
         text = re.sub(r'^counts: .*;', 'counts: %s;' % counts, text, count=1, flags=re.M)
         rooms = ''.join('room "%s" id=%d {\n}\n' % r for r in self.rooms)
@@ -140,8 +157,13 @@ def make_group(module, name):
 def attack(module, squad):
     """Turn a squad on the player, the way the game's own ambushes do: make them enemies.  (BecomeHostile only
     announces an attack, and in game the squads stayed neutral.)  Said at once, so the characters are hostile as they
-    arrive, and the sector's attitudes are worked out again once they have."""
-    return ['%s.BecomeEnemy(%s);' % (squad, PLAYER)] + [
+    arrive, and the sector's attitudes are worked out again once they have.
+
+    The rebuild only looks at the sector's own roles and at the game's list of active actors (List[1]).  A squad of
+    ours is in neither, so without the first line it is an enemy on paper and stands there neutral.  The shared
+    ordinary bandit (ENEMY) is left out: it belongs to the game."""
+    listed = [] if squad == ENEMY else ['List[1].add_unique(ref(%s));' % squad]
+    return listed + ['%s.BecomeEnemy(%s);' % (squad, PLAYER)] + [
         'on_event^(-%d, (event_id("T1") + %d), %s.MySector.RebuildAttitudes(), 0);' % (module.event_id(), wait, squad)
         for wait in (2, 10)]
 
@@ -169,6 +191,9 @@ def character_files(game_dir, layout):
             names = {n.upper(): n for n in z.namelist()}
             bandit = z.read(names['ACTORSINI/BANDITS/REGULAR.INI'])
         files.update({'Data/ActorsINI/%s.ini' % name: bandit for name in squads})
+    story = story_of(layout)
+    if story:
+        files.update(story.files(game_dir, layout))
     return files
 
 
@@ -187,6 +212,30 @@ def visit_files(game_dir, layout):
     ini = ini.replace(b'Pos Random', b'Pos %g %g' % tuple(spot)).replace(b'Visible 0', b'Visible 1')
     stem = 'Data/WorldINI/Sectors/Visit_%s.ini' % name
     return {stem: ini, stem + '.places': places}
+
+
+def story_of(layout):
+    """The map's own scripted story, or None: story_<map name>.py beside the layout file, so that your stories stay
+    in your own folder; failing that, beside this file.  docs/AGENT-STORY.md."""
+    name = 'story_' + layout['name'].lower()
+    here = os.path.dirname(os.path.abspath(__file__))
+    for folder in (layout.get('_folder'), here):
+        path = os.path.join(folder or here, name + '.py')
+        if not os.path.isfile(path):
+            continue
+        loaded = sys.modules.get(name)
+        if loaded is not None and os.path.normcase(loaded.__file__) == os.path.normcase(path):
+            return loaded
+        spec = importlib.util.spec_from_file_location(name, path)
+        module = importlib.util.module_from_spec(spec)
+        write, sys.dont_write_bytecode = sys.dont_write_bytecode, True      # no __pycache__ beside your layouts
+        try:
+            spec.loader.exec_module(module)
+        finally:
+            sys.dont_write_bytecode = write
+        sys.modules[name] = module
+        return module
+    return None
 
 
 def add_game(module, layout):
@@ -214,19 +263,37 @@ def add_game(module, layout):
     else:
         declare(module, town, STD_SECTOR, [(0, 'CanBuildPatrol', '0')], methods, register + ['Show();'])
 
+    opening = game.get('new_game')
+    if opening:
+        # New Game begins on this map instead of the Hard Life camp
+        if game.get('battle') or opening.get('place') not in places:
+            raise SystemExit('%s: new_game needs a town map and a "place" from game.places' % name)
+        if module.start is not None:
+            raise SystemExit('only one map can take over New Game')
+        module.start = [LOG % ('New Game on %s' % name), 'Flag[4] = Flag[0:EventIntParm1];',
+                        'Object[629].SetSector(Object[0], "random");',
+                        '%s.SetSector(%s, %s);' % (PLAYER, town, q(opening['place'])),
+                        'Object[882].ChangeQuestSet(1);',
+                        '%s.AddMoney(%d);' % (PLAYER, int(opening.get('money', 0)))]
+        if opening.get('journal'):
+            module.start.append('PrintToJournalExact(2, "Thoughts", %s);' % q(opening['journal']))
+        module.start.append('call Phrase[1286](ObjectRef[21] = %s);' % town)
+
     if game.get('visit'):
         # a second, visible square over the same level, so an ambush map can also be walked into
         square = 'Object^[%d:%sVisit]' % (module.take('objects'), game['id'])
         module.top.append('%s;\n' % square)
         waiting = []                                    # squads that are there when the player walks in
-        arrive = ['super.LoadMe();']
+        arrive, unlist = ['super.LoadMe();'], []
         for squad_name, place, count in visit_squads(layout):
             squad = make_group(module, squad_name)
+            # off the list while the square loads, or the square would load the squad a second time
+            unlist.append('List[1].delete(3, ref(%s));' % squad)
             arrive += ['%s.BecomeNeutral(%s);' % (squad, PLAYER), '%s.Resurrect();' % squad,
                        '%s.Count = %d;' % (squad, count), '%s.LocationInSector = %s;' % (squad, q(place)),
                        '%s.MySector = %s;' % (squad, square), '%s.LoadMe();' % squad] + attack(module, squad)
         if len(arrive) > 1:
-            waiting.append(('LoadMe', module.phrase('%sVisit::LoadMe' % ident(game['id']), arrive)))
+            waiting.append(('LoadMe', module.phrase('%sVisit::LoadMe' % ident(game['id']), unlist + arrive)))
         declare(module, square, STD_SECTOR, [(0, 'CanBuildPatrol', '0')], waiting,
                 ['RegisterMe(%s);' % q('Visit_%s.ini' % name), 'SetOwner(2);', 'Show();'])
 
@@ -337,6 +404,10 @@ def add_game(module, layout):
                 ['RegisterMe(%s);' % q(quest['title']), 'State = -11110;'])
         module.initial.append('%s.AddQuest(%s, Object[0]);' % (people[giver], obj))
 
+    story = story_of(layout)
+    if story:
+        story.add(module, layout, town)
+
 
 def actor_ini(game_dir, npc):
     """The character's settings file, made from one of the game's own in the player's copy."""
@@ -370,6 +441,7 @@ def main():
     for path in args.layout:
         with open(path, encoding='utf-8') as f:
             layouts.append(json.load(f))
+        layouts[-1]['_folder'] = os.path.dirname(os.path.abspath(path))     # where a story file is looked for
     names = [l['name'] for l in layouts]
     clash = [(a, b) for a in names for b in names if a != b and a.lower() in b.lower()]
     if clash or len(set(names)) != len(names):

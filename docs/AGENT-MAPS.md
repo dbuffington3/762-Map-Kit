@@ -4,6 +4,21 @@ A coding agent (Claude Code or similar, run in this folder) can rough out a map 
 it, say what is wrong, and finish it by hand. Read [KIT.md](KIT.md) for the layout keys and
 [../AGENTS.md](../AGENTS.md) for the game's rules.
 
+## The whole job, in order
+
+| Step | Do | Read |
+|---|---|---|
+| 1 | Agree a plan picture with the owner: routes, cover, sight lines, size, battle map or town | below |
+| 2 | Write the layout: copy `layouts/village.json` or `examples/story-town/ex_town.json`. Set `name` (contained in no other), `size`, `place`, `scatter`, `lamps`, `start`, `entries`, `game` | [KIT.md](KIT.md), [URBAN.md](URBAN.md) |
+| 3 | Design pass | [AGENT-DESIGN.md](AGENT-DESIGN.md) |
+| 4 | Offline checks, then show a plan or render | [AGENT-CHECKING.md](AGENT-CHECKING.md) |
+| 5 | People, quests, fights | [AGENT-STORY.md](AGENT-STORY.md), [AGENT-SCRIPTS.md](AGENT-SCRIPTS.md) |
+| 6 | With the game closed and backed up: `make_map.py --install`, then `quest.py --install` with every layout, then a new game | [PIPELINE.md](PIPELINE.md) |
+| 7 | Test in the game in order; fix; repeat | [AGENT-CHECKING.md](AGENT-CHECKING.md) |
+| 8 | Package | [AGENT-CHECKING.md](AGENT-CHECKING.md#packaging-for-other-players) |
+
+Say which parts you have only checked offline. A build that compiles has not been played.
+
 ## What to tell it
 
 A map is judged by how it plays, so describe the fight, not only the scenery:
@@ -73,7 +88,6 @@ in the game.
 
 ## Not done yet
 
-- Cover is not yet graded. Each piece should be either full (hides a standing man) or half (crouch and fire over
-  it), with a footprint tight enough to stand against it. Heights today vary and none has been tested in a fight.
+- The plain kit assets are not graded as half or full cover (the urban props are, by measurement, not in a fight).
 - Height map or picture import as terrain.
 - Dragging scenery around in the browser editor.

@@ -33,8 +33,9 @@ def records(src, sub=''):
         found = re.match(r'\s*(.*?)\s*\b(m\d+\.mesh)\b.*?"([^"]*)"\s*coord=', line)
         if found:
             words, name_file, name = found.groups()
+            frames = [os.path.join(folder, f) for f in re.findall(r'\bm\d+\.mesh\b', line.split('"')[0])]
             out.append({'words': words, 'file': name_file, 'name': name, 'path': os.path.join(folder, name_file),
-                        'line': line})
+                        'frames': frames, 'line': line})
     return out
 
 

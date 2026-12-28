@@ -17,7 +17,7 @@ import math
 import struct
 
 import autocorners                                   # walk.py puts scripts/ on the path
-from walk import CORNER, PLAIN
+from walk import CORNER, PLAIN, link_record
 EDGE = 0.35          # points stay this far inside a deck's sides (the rails stand on the edge)
 REACH = 1.6          # longest link, metres on the flat
 CLOSE = 0.25         # how far a surface may be from the straight line of a link
@@ -147,7 +147,7 @@ class Graph:
             raise ValueError('the game holds 32 ladders per map')
         return ends
 
-    def marks(self, move):
+    def marks(self, move, blockers={}):
         """move: (dx, dy, dz) from map coordinates to the game's world."""
         out = [struct.pack('<fi', -1.0, len(self.pos))]
         for p, normals, number, flags in zip(self.pos, self.normals, self.number, self.flags):
@@ -158,7 +158,7 @@ class Graph:
         out.append(struct.pack('<i', len(self.pos)))
         for k, near in enumerate(self.links):
             out.append(struct.pack('<ii', k, len(near)))
-            out += [struct.pack('<iBiiB', j, 0, 0, 0, flag) for j, flag in sorted(near.items())]
+            out += [link_record(j, blockers.get((k, j), ()), flag) for j, flag in sorted(near.items())]
         return b''.join(out)
 
 

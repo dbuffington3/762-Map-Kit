@@ -62,6 +62,25 @@ Text may not contain double quotes, backslashes or line breaks.
 - Enemies are the game's ordinary bandits, moved to a named spot and made hostile when the quest is
   taken. The goal is reached when they are all dead.
 
+## A scripted story
+
+A layout with a `story_<map name>.py` beside it (or in `kit/`) gets its story from that file as well. `quest.py`
+calls its `add` (script) after the layout's own characters and quests, and its `files` (character and inventory
+files) at install time. How to write one: [AGENT-STORY.md](AGENT-STORY.md) and
+[AGENT-SCRIPTS.md](AGENT-SCRIPTS.md); the worked example is [`examples/story-town`](../examples/story-town/README.md).
+
+**The story layer has not been run in the game.** The example compiles.
+
+### Inventory files
+
+`kit/inventory.py` writes `Data\InventoryINI\*.inv`. Every item is copied out of the inventory files in the player's
+own `HardLife.zip`, so the repository holds only names. Pockets: 1 quest, 3 head, 4 face, 5 hands, 6 neck,
+7 left shoulder (slung weapon), 8 right shoulder (guitar case), 9 body armour, 10 and 11 legs; 12 belt, 14 vest,
+13 bag. `Basic Belt` has pockets 59 (holster) and 60 (magazines) and pouch place 17; `Ammo Cartouche6` 81 to 86;
+`VestNew` 31 and 32 (1x2), 37 (3x2), 33 to 36, 38 and 39 (1x1). A file holds 16 lists, one per game level.
+
+A starting kit for the player replaces the eight `InventoryINI\Preset\Player<n>_Inv.inv` files while installed.
+
 ## Maps that are not on the world map
 
 "Canyon", "Road to the hills", "The Jungle" and the others are **battle maps**. The game uses one when a

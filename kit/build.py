@@ -16,6 +16,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '..', 'scripts')]
 import assets
+import urban_prefabs                      # noqa: F401  (adds the town prefabs and textures)
 import gamemodels
 import images
 import meshfile
@@ -195,6 +196,57 @@ def _to_segment(p, a, b):
 
 
 # ------------------------------------------------------------------------------------------- records
+GLASS = 'windows_black'             # the game's own window glass
+
+
+def _slab_mesh(a, b, low, high, thick=0.07):
+    """A door leaf standing on the line a-b."""
+    ux, uz = b[0] - a[0], b[2] - a[2]
+    long = math.hypot(ux, uz)
+    nx, nz = -uz / long * thick / 2, ux / long * thick / 2
+    y0, y1 = a[1] + low, a[1] + high
+    mesh = assets.geom.Mesh()
+    ends = ((a[0], a[2]), (b[0], b[2]))
+    for k in (-1, 1):                                       # the two faces, the picture across the whole leaf
+        quad = [(ends[0][0] + k * nx, y0, ends[0][1] + k * nz), (ends[1][0] + k * nx, y0, ends[1][1] + k * nz),
+                (ends[1][0] + k * nx, y1, ends[1][1] + k * nz), (ends[0][0] + k * nx, y1, ends[0][1] + k * nz)]
+        mesh.poly(quad, [(0, 1), (1, 1), (1, 0), (0, 0)], (k * nx, 0, k * nz))
+    for (x, z), sign in zip(ends, (-1, 1)):                 # edges
+        mesh.poly([(x - nx, y0, z - nz), (x + nx, y0, z + nz), (x + nx, y1, z + nz), (x - nx, y1, z - nz)],
+                  [(0, 1), (0.05, 1), (0.05, 0), (0, 0)], (sign * ux, 0, sign * uz))
+    mesh.poly([(ends[0][0] - nx, y1, ends[0][1] - nz), (ends[1][0] - nx, y1, ends[1][1] - nz),
+               (ends[1][0] + nx, y1, ends[1][1] + nz), (ends[0][0] + nx, y1, ends[0][1] + nz)],
+              [(0, 0), (1, 0), (1, 0.05), (0, 0.05)], (0, 1, 0))
+    return mesh
+
+
+def _pane_mesh(a, b, sill, head):
+    ux, uz = b[0] - a[0], b[2] - a[2]
+    mesh = assets.geom.Mesh()
+    quad = [(a[0], sill, a[2]), (b[0], sill, b[2]), (b[0], head, b[2]), (a[0], head, a[2])]
+    for k in (-1, 1):
+        mesh.poly(quad, [(0, 1), (1, 1), (1, 0), (0, 0)], (-uz * k, 0, ux * k))
+    return mesh
+
+
+def _working(records, only):
+    """only [x, z, radius]: doors further off than that are left standing open and do not work."""
+    if only is None:
+        return records
+    x, z, radius = only
+    for r in records:
+        if 'open' in r and math.dist((r['swing'][0][0], r['swing'][0][2]), (x, z)) > radius:
+            r['shape'] = r.pop('open')
+            del r['swing']
+    return records
+
+
+def door_lines(records):
+    """[(shut line, open line, foot, height)] of the working doors, in index order: the game numbers them so."""
+    return [((h[0], h[2]), (s[0], s[2]), (w[0], w[2]), h[1], tall)
+            for h, s, w, tall in (r['swing'] for r in records if 'open' in r)]
+
+
 def records(placed, ground_meshes, forest):
     """The index records: ground, loose things merged per texture and tile, buildings floor by floor, leaves."""
     out, merged = [], collections.OrderedDict()
@@ -220,6 +272,15 @@ def records(placed, ground_meshes, forest):
                 for part, square in enumerate(_squares(mesh, 24.0)):
                     add('EO%dHouse%d' % (4000 + number, k + 1) + ('_%d' % part if part else ''), square, texture,
                         words, (number, level))
+            for k, (hinge, shut, swung, high, texture) in enumerate(piece.leaves):
+                out.append({'name': 'EO%dDoor%dSHARED' % (4000 + number, k), 'words': 'comp %d level 1' % number,
+                            'group': (number, 1), 'far': False, 'leaf': False, 'texture': texture,
+                            'shape': _slab_mesh(hinge, shut, 0.0, high), 'open': _slab_mesh(hinge, swung, 0.0, high),
+                            'swing': (hinge, shut, swung, high)})
+            for k, (a, b, sill, head, level) in enumerate(piece.panes):
+                out.append({'name': 'EO%dWindow%dSHARED' % (4000 + number, k),
+                            'words': 'comp %d level %d' % (number, level), 'group': (number, level), 'far': False,
+                            'leaf': False, 'glass': True, 'texture': GLASS, 'shape': _pane_mesh(a, b, sill, head)})
         else:
             _merge(merged, piece)
     _merge(merged, forest, big=True)
@@ -320,9 +381,16 @@ def index(root, sub, recs, extra=''):
             if g is not None:
                 lines += ([] if open_group and g[0] == open_group[0] else ['GroupStart']) + ['GroupStart']
             open_group = g
+        words, files = r['words'], 'm%d.mesh' % k
         middle = 'Transparent 1 "%s.tga" "%s.tga"' % (r['texture'], r['texture']) if r['leaf'] else ''
-        lines.append(' '.join(x for x in (r['words'], 'm%d.mesh' % k, middle, '"%s"' % r['name'],
-                                          'coord=0.0 0.0 0.0') if x))
+        if 'open' in r:                     # two frames, shut and open; SHARED pairs the drawn and solid ones
+            words += ('' if sub else ' SHARED') + ' DOOR AnimatedMesh 2'
+            files += ' m%d.mesh' % (20000 + k)
+            put(root, os.path.join(sub, 'm%d.mesh' % (20000 + k)), mesh_text(dict(r, shape=r['open'])))
+        if r.get('glass'):                  # as the game's own windows are written: a bullet breaks them
+            words += ('' if sub else ' SHARED') + ' WINDOW'
+            middle = 'Transparent 1 "%s.tga" %s' % (r['texture'], 'OP 178' if sub else '""')
+        lines.append(' '.join(x for x in (words, files, middle, '"%s"' % r['name'], 'coord=0.0 0.0 0.0') if x))
         put(root, os.path.join(sub, 'm%d.mesh' % k), mesh_text(r))
     if open_group is not None:
         lines += ['GroupEnd', 'GroupEnd']
@@ -429,6 +497,7 @@ def build(layout_path, work, edited=None):
     geom_records, buildings = records(placed + surfaces, meshes,
                                       land.forest(ground, seed) if layout.get('forest') else assets.geom.Piece())
 
+    _working(geom_records, layout.get('working_doors'))
     doors = [d for p in placed for d in p.doors]
     if edited:                                          # geometry from a .glb someone has worked on
         geom_records, doors = meshfile.load(edited)
@@ -495,8 +564,19 @@ def build(layout_path, work, edited=None):
     if len(points) > 65535:     # the compiled level numbers walking points in 16 bits: past that, links wrap round
         raise SystemExit('%s: %d walking points, and a level can number only 65535; make the map smaller or its '
                          'walking grid coarser' % (name, len(points)))
-    put(src, 'marks.cp', graph.marks((CX, GROUND, CZ)) if graph else
-        walk.marks(points, links, ground.height, (CX, GROUND, CZ)))
+    leaves = door_lines(geom_records)
+    at = graph.pos if graph else [(p[0], ground.height(p[0], p[1]), p[1]) for p in points]
+    print('long links through doors taken out: %d' % walk.shorten_at_doors(at, graph.links if graph else links, leaves,
+                                                                         start))
+    if graph:
+        blockers = walk.door_links(graph.pos, graph.links, leaves)
+    else:
+        blockers = walk.door_links([(p[0], ground.height(p[0], p[1]), p[1]) for p in points], links, leaves)
+    print('working doors: %d, %d of them with no walking link through; glass panes: %d' % (
+        len(leaves), len(leaves) - len({i for pairs in blockers.values() for i, frame in pairs if frame == 0}),
+        sum(1 for r in geom_records if r.get('glass'))))
+    put(src, 'marks.cp', graph.marks((CX, GROUND, CZ), blockers) if graph else
+        walk.marks(points, links, ground.height, (CX, GROUND, CZ), blockers))
     put(src, 'LMPInfo', b'')
 
     if splat:
@@ -522,7 +602,8 @@ def build(layout_path, work, edited=None):
     put(work, 'places.json', json.dumps([list(move((x, ground.height(x, z), z))) for x, z in entries]).encode())
     put(work, 'exits.json', json.dumps([list(move((x, ground.height(x, z), z)))
                                         for x, z in layout.get('exits', entries)]).encode())
-    named = {k: list(move((x, ground.height(x, z), z))) for k, (x, z) in layout.get('game', {}).get('places', {}).items()}
+    named = {k: list(move((at[0], ground.height(at[0], at[1]) + (at[2] if len(at) > 2 else 0.0), at[1])))  # [x, z(, up)]
+             for k, at in layout.get('game', {}).get('places', {}).items()}
     put(work, 'named.json', json.dumps(named).encode())
 
     # where fighters and patrol routes go, each moved to the nearest walking point that can be got to

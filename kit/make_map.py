@@ -170,6 +170,13 @@ def sector_files(layout, places, pos, named=None, extra=None, exits=None):
         out.append('Place  "%s"%g %g %g \r\nRadius  2 \r\nLookAt  %g %g %g \r\n' % (spot, x, y, z, cx, y, cz))
     if extra:
         out.append(battle_text(extra['spots'], extra['patrols'], cx, cz))
+    marks = layout.get('map_places') or []      # [x, z, width, depth, name]: named on the minimap under the mouse
+    if marks:
+        edge = layout.get('size', 96) / 2 + 8   # as build.py draws it
+        scale = 512 / (2 * edge)                # the minimap picture, north at the top
+        ini += 'MapPlaces\r\nCount %d\r\n' % len(marks) + ''.join(
+            'Rect %d %d %d %d Hint "%s"\r\n' % ((x - w / 2 + edge) * scale, (edge - z - d / 2) * scale,
+                                                 w * scale, d * scale, name) for x, z, w, d, name in marks)
     # the trailing "END  " matters: without it the game loops forever loading the world map
     return ini.encode('cp1251'), (''.join(out) + 'END  ').encode('cp1251')
 

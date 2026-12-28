@@ -4,6 +4,10 @@ You are adding a new, enterable map (a "sector") to the game 7.62 Hard Life. Thi
 procedure, the file formats, the engine facts it rests on, and every failure met so far. Follow it in order.
 Do not skip the checks: most mistakes here fail silently or hang the game.
 
+**Task guides:** [making a map](docs/AGENT-MAPS.md), [design](docs/AGENT-DESIGN.md),
+[checking and packaging](docs/AGENT-CHECKING.md), [people, dialogue and quests](docs/AGENT-STORY.md),
+[scripted events, New Game and Lua](docs/AGENT-SCRIPTS.md). Keep your own maps and stories in your own folder.
+
 **Start here.** For a new map, use the kit: a layout file in, a level, town, character and quest out.
 
 1. [docs/KIT.md](docs/KIT.md): design the map (`layouts/village.json` is the worked example) and build the level.
@@ -22,6 +26,8 @@ built around **Shanty Town** (`mapkit_shanty`). Sections 5 to 8 and 9.1 are that
 2. **Never commit game content.** Nothing copied from the game goes into the repo: levels, meshes, textures,
    saves, quest files, decompiled code, crash dumps or logs. `gamemodels.py` output is game content. The one
    exception, decided by the owner, is `examples/river-village`: the handful of files that add our village.
+   The owner has also allowed saved meshes that carry the game's vehicle models, and small numbers of game
+   files our maps need, since they are useless without an owned copy. Never ship the game itself.
 3. **Ask the owner before** installing quest changes, deleting anything, or launching the game on their
    machine if they have not already agreed.
 4. **Stop only game processes you started**, by process id.
@@ -38,16 +44,18 @@ For a new map from a layout file (geometry, lighting, walking grid in one comman
 | Compile original geometry with the retail game's compiler | Proven |
 | Original textures, light maps for day, night and lamps | Proven in game |
 | Walking, height changes, ramps | Proven in game |
-| Corner and doorway fast turns | Proven in game on the shanty town; not tried on the kit's buildings |
+| Corner and doorway fast turns | Proven in game, shanty town and the kit's buildings |
 | Enterable buildings, roof hiding | Proven in game |
 | World map square, travel, enter screen with minimap and four entry points | Proven in game |
 | Squad loads into the map and can move around it | Proven in game |
 | Own town script object, registered at new game (`kit/quest.py`) | Proven in game |
 | Character, conversation, quest, journal, enemies, reward | Proven in game, arrival to hand-in |
-| Squad arrives at the chosen entry point | **Unverified** |
-| Leaving through an exit point | **Untested** |
+| Squad arrives at the chosen entry point | Proven in game |
+| Leaving through an exit point | Proven in game |
 | Six battle maps: compiled, installed, loaded in the level viewer (2026-12-25) | Proven in game |
 | An ambush actually picking a kit battle map, and playing on it | Tested in the game (Coffee Terraces, the ravine) |
+| Large battle maps played (Depot Nine 400 m, Harbour Seven 300 m, Ravine Road 200 m) | Proven in game |
+| Long scripted story from New Game: timers, calls, hiring, hostile squads, delayed police, journal | Proven in game |
 | Patrol route walked by spawned bandits (`PatrolPath` + `LocationInSector`) | Proven in game, village, via a test hook |
 | Walkers from a new game (`patrols[].walkers`) | **Untested** (the same calls, attached as `LoadMe`) |
 | Sector editor: open, move, add route, save, revert | Proven in the browser; one saved route walked in game |
