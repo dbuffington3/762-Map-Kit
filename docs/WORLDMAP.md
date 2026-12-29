@@ -17,6 +17,20 @@ points) and `loading.png`. Nothing touches the game.
 `open_borders` removing the army checkpoint; travel to a square; an ambush on the way that picked a kit town map.
 The rest of the list [below](#still-to-test-in-the-game) has not been tried.
 
+## Changing the world map, start to finish
+
+Close the game first; `install` refuses while `HLA.exe` runs.
+
+1. Copy `kit/worldmap_example.json` and describe your country: coast, roads, towns, and one `places` entry per level.
+   Set `"square_scale": 0.42` and keep each map's title short.
+2. `python kit/worldmap_spread.py my_country.json` moves crowded squares apart.
+3. `python kit/worldmap.py preview my_country.json --out C:/mapkit-work/world --size 4096`, then look at
+   `squares.png`: every square on land, none covering another, each near a road.
+4. `python kit/worldmap.py install my_country.json --game "<game folder>" --size 4096`
+5. Start a **new game** and travel to a few squares.
+
+To change it, edit the table and repeat from step 2. To get the original map back, run `remove`.
+
 ## How the game stores its world map
 
 All of it is in `Data\HardLife.zip` (with a translated picture in `HardLife_En.zip`); a loose file at the same
@@ -82,10 +96,14 @@ World units throughout. Lines are lists of `[x, y]`; the tool makes them wander 
 - `--size auto` (default) keeps the size of an already installed `MAP_DIFF.TGA`, else 2048, the stock size. The
   relief map stays 2048.
 
-## High resolutions
+## Picture size, for 4K screens
 
-At 3840 x 2160 a 2048 picture is narrower than the world map view: it opens off-centre and the terrain repeats.
-Install with `--size 4096`, which fixes it.
+**Use `--size 4096` at 3840 x 2160.** The stock picture is 2048 square, which at 4K is narrower than the world map
+view: the map opens off-centre and the terrain repeats. 4096 fixes both. **[game]**
+
+- The table's co-ordinates stay 0 to 500 at either size; only the painted picture gets finer.
+- Without `--size`, the tool keeps the size already installed, or uses 2048 on a stock game.
+- Only the picture grows. The relief stays 2048, and the fog and ambush pictures stay 256.
 
 ## Original locations and checkpoints
 
@@ -94,15 +112,35 @@ opens when a squad crosses it, so `park` must be water or otherwise unreachable 
 "restricted zone" checkpoint is a script event, not a square; a new-world campaign turns it off with
 `"open_borders": true` in the layout's `new_game` block.
 
-## Squares that overlap
+## Making the squares small enough to use
 
-At the game's own sign size a square is about 18 map units wide at `--size 4096`, so places closer than about 20 units cover each other.
-`python kit/worldmap_spread.py <table.json> [--gap 20]` moves them apart, onto dry land, keeping each as near its
-true spot as it can (the true spot stays in `true_at`). It rewrites the table. Preview, then install. The label on
-a square is the map's `title`, so keep titles short.
+With the game's own signs, a kit campaign's squares were unusable: each covered its neighbours, and the name under
+one lay across the square below, so you could not tell which level you were entering. Three things fixed it.
+
+**1. Smaller signs.** A square's picture is one of eight small text files, `BMP\HUD\E6_STRATMAP\NSECTOR0..7.E6B`,
+inside `HardLife.zip`:
+
+```
+MasterName "StratMap0.tga"      the sheet the icon is cut from
+StartX 0.402344                 the piece of the sheet
+StartY 0.125
+EndX 0.439453
+EndY 0.162109
+Scale 0.78125                   the size it is drawn at
+```
+
+Only `Scale` needs to change. `"square_scale": 0.42` in the table makes `install` write loose copies of all eight with
+that value, taking a square from about 18 map units wide to about 10 (at `--size 4096`). The name is drawn a whole
+square height below its middle, so smaller squares also lift the names off the squares underneath. **[game]**
+
+**2. Spread them out.** `python kit/worldmap_spread.py <table.json> [--gap 20]` moves squares at least `gap` units
+apart, onto dry land, keeping each as near its true spot as it can. The true spot is kept in `true_at`, so running it
+again starts from the truth. 20 leaves room for the names even with small signs. It rewrites the table.
+
+**3. Short titles.** The label on a square is the map's `title`. A long one reaches over its neighbours.
 
 A town's position is written into its sector file when the map is built and again by `install`; rebuilding the quest
-script alone does not move it.
+script alone does not move it. Run `install` after building, and start a new game.
 
 ## Still to test in the game
 
