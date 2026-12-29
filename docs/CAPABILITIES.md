@@ -13,6 +13,10 @@ Marks:
 In the quest script lines, `who` is a character or squad object and `Object[601:Player]` is your own soldier.
 `PLAYER`, `s.` and `popup` are the helpers of [kit/storylib.py](../kit/storylib.py).
 
+For the full lists, see [reference/](reference/): every [quest built-in](reference/QUEST-BUILTINS.md), every
+[Lua function in the exe](reference/LUA-BUILTINS.md), the [game's own Lua helpers](reference/LUA-GAME-HELPERS.md) and the
+[quest object methods](reference/QUEST-METHODS.md).  This page is about the ones we have used and what goes wrong.
+
 ## Which layer does what
 
 | Layer | Decides | Changes during play? |
