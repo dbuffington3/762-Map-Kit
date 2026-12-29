@@ -6,6 +6,8 @@ In the layout of the safehouse map:   "game": {"safehouse": {"arrive": <place>, 
                                                "npcs": [{"id": <npc id>, "name": "...", ...}]}
 In a town with a door to it:          "game": {"safehouse_doors": {<door id>: <place outside the door>}}
 
+Further ways out, offered by the keeper beside "yes":  "exits": [{"say": <reply>, "map": <layout>, "place": <place>}]
+takes the squad to a place on another town map in the same script.
 A story (or anything else that writes script) goes in with the lines enter(module, <door id>) returns.
 A shop in the safehouse (optional), under "safehouse":
     "shop": {"name": <file name>, "title": <shown>, "open": <reply that opens it>, "coeff": 4,
@@ -113,7 +115,8 @@ def shop_files(layout, game_dir):
         return {}
     lines = ['Name  "%s"' % shop.get('title', 'Shop'), 'Type  0 ', 'PriceCoeff  %d' % shop.get('coeff', 4), '']
     lines += ['Item\t"%s"\tLevel %d\tPrice %d' % line[:3] for line in shelves(layout, game_dir)]
-    return {'Data/SHOPINI/%s.INI' % shop['name'].upper(): ('\r\n'.join(lines) + '\r\n').encode('cp1251')}
+    return {'Data/SHOPINI/%s.INI' % shop['name'].upper():
+            ('\r\n'.join(lines + ['', 'END']) + '\r\n').encode('cp1251')}     # without END the game crashes
 
 
 def enter(module, door):
@@ -144,6 +147,9 @@ def _trade(obj, shop, stock):
         lines += storylib.block('if ((%s.Met_%s == 1))' % (obj, supplier),
                                 [count(item, ordered(item, n)) for item, n in theirs])
         lines += storylib.block('if ((%s.Met_%s == 0))' % (obj, supplier), [count(item, 0) for item, _ in theirs])
+    if shop.get('trace'):                              # popups that show how far the step gets
+        lines = (['ShowDialog("Shop 1: starting.", 4);'] + lines
+                 + ['ShowDialog(("Shop 2: stock set, shop is " + %s.Store), 4);' % obj])
     return lines + ['CallShop(%s.Store);' % obj]
 
 
@@ -155,13 +161,25 @@ def add(module, layouts):
     settings, town = home['game']['safehouse'], module.towns[home['name']]
     obj, steps = module.safehouse, {}
 
-    def step(name, lines):
-        steps[name] = module.phrase('SafehouseState::%s' % name, lines)
+    def step(name, lines, **locals_):
+        steps[name] = module.phrase('SafehouseState::%s' % name, lines, **locals_)
 
     out = []
+    # {"title", "journal": [..], "objective": [..], "say"}: shown the first time the squad comes in
+    welcome = settings.get('arrival')
+    if welcome:
+        lines = [storylib.note(welcome['title'], text) for text in welcome['journal']]
+        lines += [storylib.objective(welcome['title'], text) for text in welcome['objective']]
+        if welcome.get('say'):                        # the main character, over their own head
+            assert not set(welcome['say']) & set('"\\]'), welcome['say']
+            lines.append('DoLua((("GetMonsterByID(" + %s.LocalID) + "):Say([[%s]])"));' % (storylib.PLAYER, welcome['say']))
+        step('Welcome', storylib.block('if ((%s.Seen == 0))' % obj, ['%s.Seen = 1;' % obj] + lines))
+        module.initial.append('%s.add_attr(0, "Seen", 0);' % obj)
     for k, (door, place, name) in enumerate(doors(layouts), 1):
-        step('Enter_%s' % door, ['%s.From = %d;' % (obj, k), 'SetMayExitFromSector(0);']
-             + _move(town, settings['arrive']))
+        go = (['%s.From = %d;' % (obj, k), 'SetMayExitFromSector(1);'] + _move(town, settings['arrive'])
+              + ['on_event^(-%d, (event_id("T1") + 2), call LOCK_STEP(), 0);' % module.event_id()]
+              + (['on_event^(-%d, (event_id("T1") + 3), %s.Welcome(), 0);' % (module.event_id(), obj)] if welcome else []))
+        step('Enter_%s' % door, go)
         out += storylib.block('if ((%s.From == %d))' % (obj, k),
                               ['SetMayExitFromSector(1);'] + _move(module.towns[name], place))
     step('Leave', out or ['SetMayExitFromSector(1);'])
@@ -170,28 +188,40 @@ def add(module, layouts):
     module.initial += ['%s.add_method("%s", %s);' % (obj, n, p) for n, p in steps.items()]
 
     shop = settings.get('shop')
-    buy, open_shop = [], []
+    buy, open_shop = [], {}
     if shop:
         step('Trade', _trade(obj, shop, shelves(home, module.game_dir)))
         module.initial += ['%s.add_attr(0, "Met_%s", 0);' % (obj, s) for s in shop.get('orders', {})]
         module.initial.append('%s.add_attr(1, "Store", "");' % obj)
         module.initial.append('%s.add_method("Trade", %s);' % (obj, steps['Trade']))
         buy = storylib.answer(shop.get('open', 'Show me what you have.'), -4)
-        open_shop = storylib.block('if ((wait_choice == -4))', ['%s.Trade();' % obj])
+        open_shop = {-4: ['%s.Trade();' % obj]}
+
+    # A save keeps each method as the number of its step, so a step added later goes after the ones that
+    # existed, and is called by number (an old save has no method of that name).
+    lock = module.phrase('SafehouseState::Lock', ['SetMayExitFromSector(0);']).split(':')[0] + ']'
+    module.top[:] = [t.replace('LOCK_STEP', lock) for t in module.top]
+
+    # "exits": [{"say", "map", "place"}]: further ways out that the keeper offers, each to a place on another map
+    ways, cases = [], {}
+    for k, way in enumerate(settings.get('exits', [])):
+        leave = module.phrase('SafehouseState::Exit_%d' % k, ['SetMayExitFromSector(1);']
+                              + _move(module.towns[way['map']], way['place'])).split(':')[0] + ']'
+        ways += storylib.answer(way['say'], -20 - k)
+        cases[-20 - k] = ['on_event^(-%d, (event_id("T0") + 1), call %s(), 0);' % (module.event_id(), leave)]
 
     key = settings['keeper']
     story = storylib.Story(module, town, key + 'Keeper', [])
     talk = story.talk(key, [storylib.say(settings.get('ask', 'Going out?'))] + buy
-                      + storylib.answer(settings.get('yes', 'Yes. (end conversation)'), -3)
+                      + storylib.answer(settings.get('yes', 'Yes. (end conversation)'), -3) + ways
                       + storylib.answer(settings.get('no', 'Not yet. (end conversation)'), -11)
-                      + ['wait_choice;'] + open_shop
-                      + storylib.block('if ((wait_choice == -3))',
-                                       ['on_event^(-%d, (event_id("T0") + 1), %s.Leave(), 0);'
-                                        % (module.event_id(), obj)]))
+                      # one switch: each reading of wait_choice waits for a reply of its own
+                      + storylib.when({**open_shop, -3: ['on_event^(-%d, (event_id("T0") + 1), %s.Leave(), 0);'
+                                                         % (module.event_id(), obj)], **cases, -11: []}))
     story.person(story.new(key), key, settings['keeper_place'], main=talk)
     for seller in settings.get('sellers', []):
         talk = story.talk(seller['id'], [storylib.say(seller.get('ask', 'Yes?'))] + buy
                           + storylib.answer(seller.get('no', 'Nothing. (end conversation)'), -11)
-                          + ['wait_choice;'] + open_shop)
+                          + storylib.when({**open_shop, -11: []}))
         story.person(story.new(seller['id']), seller['id'], seller['place'], main=talk)
     story.finish()

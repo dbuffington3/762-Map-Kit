@@ -62,12 +62,14 @@ World units throughout. Lines are lists of `[x, y]`; the tool makes them wander 
 | `labels` | `{"text", "at", "size", "spacing", "angle", "water"}` |
 | `places` | `{"id", "map", "name", "at"}`: one square for the level `map`. At least 9 units apart |
 | `park` | `[x, y]` for the original squares (below) |
+| `square_scale` | size of the square signs; leave out for the game's own. 0.42 keeps neighbouring squares and names apart **[game]** |
 | `fog` | `"open"` uncovers everything; otherwise the land round roads, towns and places |
 
 ## What install does
 
 - Writes only loose files: the pictures, the graph and sector files. It never writes executables, archives or
-  interface pictures (`.E6B` and the like).
+  interface pictures (`.E6B` and the like), except the eight square signs
+  (`BMP\HUD\E6_STRATMAP\NSECTOR0..7.E6B`, copies with a new `Scale` line) when the table sets `square_scale`.
 - Paints `MAP_RANDS.TGA` white all over, so every ambush draws from the same list of battle maps.
 - Copies every file it replaces to `<game>\mapkit_world\backup`; `remove` puts them back and deletes what it added.
   A file changed by someone else in between is left alone and reported. It refuses while `HLA.exe` runs.
@@ -94,10 +96,13 @@ opens when a squad crosses it, so `park` must be water or otherwise unreachable 
 
 ## Squares that overlap
 
-A square is about 18 map units wide at `--size 4096`, so places closer than about 20 units cover each other.
+At the game's own sign size a square is about 18 map units wide at `--size 4096`, so places closer than about 20 units cover each other.
 `python kit/worldmap_spread.py <table.json> [--gap 20]` moves them apart, onto dry land, keeping each as near its
 true spot as it can (the true spot stays in `true_at`). It rewrites the table. Preview, then install. The label on
 a square is the map's `title`, so keep titles short.
+
+A town's position is written into its sector file when the map is built and again by `install`; rebuilding the quest
+script alone does not move it.
 
 ## Still to test in the game
 

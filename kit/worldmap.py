@@ -33,7 +33,7 @@ from worldmap_dds import dds
 STORE = 'mapkit_world'                      # not mapkit_*.json: the map installer reads those as its own records
 PICTURES = 'Data/BMP/HUD/E6_STRATMAP/'
 SECTORS = 'Data/WorldINI/Sectors/'
-ALLOWED = re.compile(r'(?i)^Data/(BMP/HUD/E6_STRATMAP/(MAP_DIFF|MAP_NORMALS|MAP_RANDS|FOW_INITIAL)\.TGA'
+ALLOWED = re.compile(r'(?i)^Data/(BMP/HUD/E6_STRATMAP/(MAP_DIFF|MAP_NORMALS|MAP_RANDS|FOW_INITIAL)\.TGA|BMP/HUD/E6_STRATMAP/NSECTOR[0-7]\.E6B'
                      r'|BMP/LOADSECTOR/STRATMAP/GLOBALMAP\.JPG|WorldINI/TerrainPaths\.grf'
                      r'|WorldINI/Sectors/[^/\\]+\.ini(\.places)?)$')
 _POS = re.compile(rb'(?m)^Pos[ \t]+([^\r\n]*?)[ \t]*(?=\r?$)')
@@ -179,6 +179,18 @@ def _with(ini, pos=None, hidden=False, park=None):
 def _numeric_pos(ini):
     m = _POS.search(ini)
     return bool(m) and m[1].strip().lower() != b'random'
+
+
+def square_signs(game, scale):
+    """The eight pictures of a place's square, resized.  Each is a few lines naming a piece of STRATMAP0.TGA and
+    the size to draw it at.  The name under a square is drawn a whole square height below its middle, so a big
+    square also pushes its name onto the square underneath."""
+    with zipfile.ZipFile(os.path.join(game, 'Data', 'HardLife.zip')) as z:
+        out = {}
+        for k in range(8):
+            text = z.read('BMP/HUD/E6_STRATMAP/NSECTOR%d.E6B' % k)
+            out[PICTURES + 'NSECTOR%d.E6B' % k] = re.sub(rb'(?m)^Scale[ \t]+[\d.]+', b'Scale %g' % scale, text)
+        return out
 
 
 def sector_changes(game, table, hide):
@@ -334,6 +346,8 @@ def main():
     files['Data/WorldINI/TerrainPaths.grf'] = data
     squares, placed, missing, hidden = sector_changes(game, table, not args.keep_squares)
     files.update(squares)
+    if table.get('square_scale'):
+        files.update(square_signs(game, float(table['square_scale'])))
     store.install(files)
     print('installed: %d travel points, %d squares placed, %d other squares hidden' % (len(info['points']), len(placed),
                                                                                        hidden))
