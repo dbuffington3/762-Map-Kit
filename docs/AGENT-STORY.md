@@ -3,7 +3,8 @@
 How to put characters on a map, make them talk, give a job, spawn enemies and hire squad members. The worked
 example is [`examples/story-town`](../examples/story-town/README.md): copy it and change it. Timers, calls, deaths,
 popups, exits, New Game, safehouse and Lua are in [AGENT-SCRIPTS.md](AGENT-SCRIPTS.md); how to test is in
-[AGENT-CHECKING.md](AGENT-CHECKING.md).
+[AGENT-CHECKING.md](AGENT-CHECKING.md). Check what a scene needs against [CAPABILITIES.md](CAPABILITIES.md)
+before writing it.
 
 ## How sure is each claim
 

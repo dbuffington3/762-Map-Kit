@@ -34,6 +34,7 @@ run the checks.
 | Town script, characters, quests, battle maps | [docs/PIPELINE.md](docs/PIPELINE.md) |
 | People, dialogue, fights | [docs/AGENT-STORY.md](docs/AGENT-STORY.md) |
 | Scripted events, timers, New Game, Lua | [docs/AGENT-SCRIPTS.md](docs/AGENT-SCRIPTS.md) |
+| What can be done on a loaded map, by script and by Lua | [docs/CAPABILITIES.md](docs/CAPABILITIES.md) |
 | Offline checks, testing in the game, packaging | [docs/AGENT-CHECKING.md](docs/AGENT-CHECKING.md) |
 | Splitting the work among subagents, tools to install | [docs/AGENT-TEAM.md](docs/AGENT-TEAM.md) |
 
@@ -289,7 +290,8 @@ before committing anything.
 
 ## 14. Lua and registering maps on an existing save
 
-The kit does not use Lua. From reading `HLA.exe` and from runs on a copy of an old save:
+What Lua can do on a map that is already loaded is in [docs/CAPABILITIES.md](docs/CAPABILITIES.md). From reading
+`HLA.exe` and from runs on a copy of an old save:
 
 - The game runs `HARDLIFE\lua\main.lua`: the one in `Data\HardLife.zip`, or the active mod's copy if it has one.
 - The script functions are in the Lua table `UserFuncs`. The plain globals `RegisterSector`, `ForceLoadSector`,

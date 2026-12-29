@@ -5,6 +5,10 @@ The current state is in the [README](../README.md).
 
 ## 2026-12-28
 
+- **Script and Lua capabilities** tried on a sandbox map and written up in
+  [CAPABILITIES.md](CAPABILITIES.md): walking people, companions leaving and rejoining the squad, explosions,
+  placing and destroying objects, and sound. Two kinds of Lua call crashed the game on the way (an encrypted object
+  file, and `Play3dSound` with four arguments).
 - **Played in the game:** Gorge Road (redesigned), Depot, Harbor and a 240 m town map with the town buildings, props
   and the game's vehicles. A long scripted story from New Game to its ending: conversations, calls, hiring, fights,
   timed police.

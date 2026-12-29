@@ -535,7 +535,10 @@ def main():
             files = visit_files(args.game, layout)
             if files:
                 Installed(args.game, layout['name'] + '_game').add(files)
-        battlelist.apply(args.game, added=battle)
+        try:
+            battlelist.apply(args.game, added=battle)
+        except ValueError as e:          # no battle map named, and the game's own are switched off
+            print('the list of ambush maps was left as it was: %s' % e)
         with open(record, 'w', encoding='utf-8') as f:
             json.dump(names, f)
         print('installed %d maps. Start a NEW GAME to get them.' % len(names))

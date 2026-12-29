@@ -161,12 +161,21 @@ not tried in the game.**
 
 ## Lua
 
-The kit does not use Lua. What is known:
+**Before designing a scene, read [CAPABILITIES.md](CAPABILITIES.md)**: what a script and Lua can do on a loaded map,
+which of it has been tried, and the calls that crash the game.
+
+The kit's map and story tools add no Lua files.  Story scripts run Lua in a line with `DoLua`:
+
+- `DoLua("...")` runs a string, `DoLua("return ...")` returns a value. **[game]**
+- Backslashes are halved on the way, so write paths in Lua's long brackets: `[[Sounds\\...]]`. **[game]**
+- A wrong argument to a game function can crash the game. Try a new call in
+  [examples/sandbox](../examples/sandbox) first, inside `pcall`, and show what it returned.
+
+Also known:
 
 - The game runs `HARDLIFE\lua\main.lua`: the one in `Data\HardLife.zip`, or the active mod's copy if a mod has one.
   It loads other files with `require`. **[shipped]**
-- Script can run a Lua string: `DoLua("...")`, and `DoLua("return ...")` returns a value. **[shipped]**
-- Script functions are in the table `UserFuncs` (`UserFuncs.LoadGlobalMonster(ini, place)`). The plain globals
+- Script functions are in the table `UserFuncs` (`UserFuncs.GoToPlace(id, place)`). The plain globals
   `RegisterSector`, `ForceLoadSector`, `LoadGlobalMonster` are a second, online-game set. **[game]**
 - `RegisterSector` puts a map on the world map of an existing save, and
   `UserFuncs.LoadGlobalMonster("ActorsINI\\player.ini", "exit place")` moves squad members there, but **no squad

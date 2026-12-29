@@ -296,6 +296,7 @@ A ready-made package: [River Village](examples/river-village/README.md).
 | [docs/AGENT-CHECKING.md](docs/AGENT-CHECKING.md) | offline checks, in-game test order, pitfalls, packaging |
 | [docs/AGENT-STORY.md](docs/AGENT-STORY.md) | characters, dialogue, quests, squads, hiring, inventories |
 | [docs/AGENT-SCRIPTS.md](docs/AGENT-SCRIPTS.md) | timed events, scripted deaths, popups, exits, New Game, Lua |
+| [docs/CAPABILITIES.md](docs/CAPABILITIES.md) | what scripts and Lua can do during play, tested and not |
 | [docs/AGENT-TEAM.md](docs/AGENT-TEAM.md) | splitting the work among subagents |
 | [docs/ART-DIRECTION.md](docs/ART-DIRECTION.md) | signs, graffiti, dirt and how to judge textures |
 | [docs/AI.md](docs/AI.md) | what the enemy AI does |
