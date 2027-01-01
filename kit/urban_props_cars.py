@@ -105,15 +105,15 @@ def _car(name, source, paint, shape=None):
     return build
 
 
-# The delivery lorry is a model textured from a photograph, not drawn here.  It is kept outside the
-# kit: mesh.npz (verts, uvs, faces in the kit's frame, metres, wheels at y = 0) and texture.tga.  CREDIT.txt beside
-# them names the photograph.  MAPKIT_MODELS says where, else urban/assets/models beside the kit.
+# The delivery lorry is a model textured from a photograph, not drawn here: models/box_truck/ holds
+# mesh.npz (verts, uvs, faces in the kit's frame, metres, wheels at y = 0) and texture.tga.  CREDIT.txt beside
+# them names the photograph.  MAPKIT_MODELS names another models folder.
 TRUCK = 'obj_metal@mk_boxtruck'
 
 
 def _models():
     here = os.path.dirname(os.path.abspath(__file__))
-    return os.environ.get('MAPKIT_MODELS') or os.path.join(here, '..', '..', 'urban', 'assets', 'models')
+    return os.environ.get('MAPKIT_MODELS') or os.path.join(here, '..', 'models')
 
 
 @functools.lru_cache(maxsize=None)

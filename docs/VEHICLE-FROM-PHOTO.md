@@ -1,8 +1,9 @@
 # A low-poly vehicle from one photograph
 
 The kit's box truck (`kit/urban_props_cars.py`, `box_truck`) reads a model from `MAPKIT_MODELS/box_truck/`
-(`mesh.npz`, `texture.tga`). Without it, the game's own civilian truck stands in. The model is not in the
-repository, because its texture comes from a photograph; build your own with `scripts/vehicle_from_photo/`.
+(`mesh.npz`, `texture.tga`); the kit's own is `models/box_truck/`. Without one, the game's civilian truck
+stands in. Its texture is taken from a CC BY-SA 4.0 photograph (`models/box_truck/CREDIT.txt`), so the model
+is shared under the same licence. The photograph itself is not in the repository.
 
     python -I scripts/vehicle_from_photo/build_truck.py <photo.jpg> <MAPKIT_MODELS>/box_truck
 

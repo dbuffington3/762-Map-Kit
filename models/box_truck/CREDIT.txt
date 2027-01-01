@@ -1,0 +1,5 @@
+hino338.jpg
+"2016 Hino 338 Box Truck in White, Front Left, 01-21-2023" by Elise240SX, CC BY-SA 4.0
+https://commons.wikimedia.org/wiki/File:2016_Hino_338_Box_Truck_in_White,_Front_Left,_01-21-2023.jpg
+Model: scripts/vehicle_from_photo/build_truck.py makes mesh.npz and texture.tga from that photograph (surfaces modelled to its
+proportions, textured from it; cargo box shortened; the carrier's name and number painted out). Changes are shared under CC BY-SA 4.0.

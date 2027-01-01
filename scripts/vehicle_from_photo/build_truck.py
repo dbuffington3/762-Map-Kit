@@ -650,6 +650,7 @@ verts = np.array(verts)
 os.makedirs(OUT, exist_ok=True)
 np.savez_compressed(os.path.join(OUT, 'mesh.npz'), verts=verts.astype('f4'), uvs=np.array(uvs, 'f4'),
                     faces=np.array(tris, 'i4'))
+atlas.paste(atlas.crop((56, 455, 216, 545)), (56, 550))      # cover the real carrier's name and number
 atlas.save(os.path.join(OUT, 'texture.tga'))
 print('TRIS', len(tris), 'VERTS', len(verts), 'SIZE', np.round(verts.max(0) - verts.min(0), 2).tolist(),
       'MIN', np.round(verts.min(0), 3).tolist(), 'MAX', np.round(verts.max(0), 3).tolist())
