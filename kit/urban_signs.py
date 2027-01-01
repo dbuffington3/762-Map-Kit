@@ -522,6 +522,15 @@ TRADES = {   # word of the name: (design, board colour)
 FACES = (None, None, 'alfa', 'abril', 'rye', 'lobster', 'anton', 'bangers', 'pacifico')
 
 
+def recoloured(img, turn):
+    """The same design in another paint: the colours moved round the wheel."""
+    h, s, v = img.convert('HSV').split()
+    h = h.point(lambda x: (x + 85 * turn + 40 * (turn // 3)) % 256)
+    s = s.point(lambda x: int(x * 0.6))                                 # house paint, not neon
+    v = v.point(lambda x: int(x * 0.92))
+    return Image.merge('HSV', (h, s, v)).convert('RGB')
+
+
 def picture(name, seed):
     words = name.split()
     trade = next((w for w in words if w in TRADES), None)

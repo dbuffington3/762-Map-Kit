@@ -44,7 +44,6 @@ import urban_textures_landmarks           # noqa: F401,E402  (registers the text
 import urban_prefabs                      # noqa: E402  (may import this module again, half made: see the end)
 import assets                             # noqa: E402
 import urban_fit                          # noqa: E402
-import assets
 from geom import Piece, turn              # noqa: E402
 from urban_prefabs import (_box, _deck_area, _flat, _floor, _join, _panel, _quad, _roof_access, _shell,  # noqa: E402
                            _sign, _slab, _trim, _wall)
@@ -677,149 +676,12 @@ def shed(rng, w=4.0, d=3.0, kind=None):
 
 
 def bus(rng, length=10.5, width=2.7, state=None, colour=None):
-    """A country bus along x, nose towards +x: full cover.  state: 'ok', 'wreck' (on blocks) or 'burnt';
-    colour: 'yellow', 'blue', 'green', 'red' or 'white'."""
-    state = state or rng.choice(('ok', 'ok', 'ok', 'wreck', 'burnt'))
+    """A bus along x: full cover.  The game's own model, read from your copy and sized to the footprint; state and
+    colour are accepted for older layouts and do nothing."""
     p = Piece()
-    h, w = length / 2 - .1, min(width, 2.6) / 2
-    body, stripe, roof = (T(t) for t in rng.choice((
-        ('paint_yellow', 'worn_red', 'worn_white'), ('paint_blue', 'worn_white', 'paint_blue'),
-        ('paint_green', 'worn_yellow', 'paint_green'), ('paint_red', 'worn_white', 'paint_red'),
-        ('paint_white', 'worn_green', 'paint_white'), ('paint_white', 'worn_blue', 'paint_white'))))
-    if colour in ('yellow', 'blue', 'green', 'red', 'white'):
-        body = T('paint_' + colour)
-        stripe = T({'yellow': 'worn_red', 'white': 'worn_blue'}.get(colour, 'worn_white'))
-        roof = T('paint_' + colour)
-    burnt = state == 'burnt'
-    if burnt:
-        body = stripe = roof = T('rust')
-    sink = .25 if state == 'wreck' else 0.0
-    nose = h - 1.5                                    # where the passenger body ends and the bonnet begins
-    front, rear = nose + .55, -h + 2.2
-    r = .52
-    y0, belt, head, eave = .5 - sink, 1.5 - sink, 2.35 - sink, 2.62 - sink
-
-    def face(tex, pts, way, scale=2.0, uvs=None, kind='solid'):
-        poly(p, tex, pts, way, uvs, kind=kind, scale=scale)
-
-    for s in (-1, 1):
-        z = s * w
-        # the lower side, cut round the wheel arches
-        x = -h
-        for c in (rear, None):
-            end = c - .72 if c is not None else nose
-            face(body, [(x, y0, z), (end, y0, z), (end, belt, z), (x, belt, z)], (0, 0, s))
-            if c is None:
-                break
-            arch = [(c - .72, y0), (c - .5, 1.1 - sink), (c - .2, 1.22 - sink), (c + .2, 1.22 - sink),
-                    (c + .5, 1.1 - sink), (c + .72, y0)]
-            for (ax, ay), (bx, by) in zip(arch, arch[1:]):
-                face(body, [(ax, ay, z), (bx, by, z), (bx, belt, z), (ax, belt, z)], (0, 0, s))
-            x = c + .72
-        # window band: dark glass set back between pillars
-        gz = s * (w - .05)
-        face(T('tar' if burnt else 'glass'), [(-h, belt, gz), (nose, belt, gz), (nose, head, gz), (-h, head, gz)],
-             (0, 0, s), uvs=[(0, 1), (7, 1), (7, 0), (0, 0)])
-        for k in range(8):
-            x = -h + k * (nose + h - .1) / 7
-            face(body, [(x, belt, z), (x + .1, belt, z), (x + .1, head, z), (x, head, z)], (0, 0, s))
-        face(body, [(-h, head, z), (nose, head, z), (nose, eave, z), (-h, eave, z)], (0, 0, s))
-        for yy in (belt, head):                                                  # sill and lintel returns
-            face(body, [(-h, yy, gz), (nose, yy, gz), (nose, yy, z), (-h, yy, z)], (0, 1 if yy == belt else -1, 0))
-        # two mouldings and the passenger door
-        for yy, tall, tex in ((1.28 - sink, .14, stripe), (belt - .03, .05, T('iron'))):
-            face(tex, [(-h, yy, z + s * .012), (nose, yy, z + s * .012), (nose, yy + tall, z + s * .012),
-                       (-h, yy + tall, z + s * .012)], (0, 0, s), kind='trim')
-        # bonnet side and front wing
-        bz = s * (w - .28)
-        face(body, [(nose, y0 + .1, bz), (h, y0 + .1, bz), (h, 1.32 - sink, bz), (nose, 1.52 - sink, bz)], (0, 0, s))
-        wing = [(front - .68, .62 - sink), (front - .45, 1.08 - sink), (front, 1.2 - sink), (front + .45, 1.08 - sink),
-                (front + .68, .62 - sink)]
-        for (ax, ay), (bx, by) in zip(wing, wing[1:]):
-            face(body, [(ax, ay, bz), (bx, by, bz), (bx, by, z), (ax, ay, z)], (0, 1, 0), kind='trim')
-            face(body, [(ax, ay - .12, z), (bx, by - .12, z), (bx, by, z), (ax, ay, z)], (0, 0, s), kind='trim')
-    face(T('iron'), [(nose - .6, belt - 1.0, w + .014), (nose - .6, head, w + .014), (nose - .55, head, w + .014),
-                     (nose - .55, belt - 1.0, w + .014)], (0, 0, 1), kind='trim')
-    # roof: a rounded section
-    ring = [(-w, eave), (-w * .86, eave + .2), (-w * .5, eave + .33), (0, eave + .37), (w * .5, eave + .33),
-            (w * .86, eave + .2), (w, eave)]
-    for (a, ya), (b, yb) in zip(ring, ring[1:]):
-        face(roof, [(-h, ya, a), (nose, ya, a), (nose, yb, b), (-h, yb, b)], (0, 1, (a + b) / 2), kind='trim')
-    for x, s in ((-h, -1), (nose, 1)):
-        face(body, [(x, y, z) for z, y in ring], (s, 0, 0))
-    # back: panel, rear window, ladder; front: windscreen over the bonnet
-    face(body, [(-h, y0, -w), (-h, y0, w), (-h, belt, w), (-h, belt, -w)], (-1, 0, 0))
-    face(body, [(-h, head, -w), (-h, head, w), (-h, eave, w), (-h, eave, -w)], (-1, 0, 0))
-    face(T('tar' if burnt else 'glass'), [(-h, belt, -w), (-h, belt, w), (-h, head, w), (-h, head, -w)], (-1, 0, 0),
-         uvs=[(0, 1), (2, 1), (2, 0), (0, 0)])
-    for z in (-w, -.04, w - .08):
-        face(body, [(-h - .012, belt, z), (-h - .012, belt, z + .08), (-h - .012, head, z + .08), (-h - .012, head, z)],
-             (-1, 0, 0), kind='trim')
-    for z in (.45, .85):
-        _bar(p, T('iron'), (-h - .05, .9 - sink, z), (-h - .05, eave + .2, z), .025)
-    for y in range(6):
-        _bar(p, T('iron'), (-h - .05, 1.05 - sink + y * .32, .45), (-h - .05, 1.05 - sink + y * .32, .85), .02)
-    face(body, [(nose, y0, -w), (nose, y0, w), (nose, belt, w), (nose, belt, -w)], (1, 0, 0))
-    face(T('tar' if burnt else 'glass'), [(nose, belt, -w), (nose, belt, w), (nose, head, w), (nose, head, -w)],
-         (1, 0, 0), uvs=[(0, 1), (2, 1), (2, 0), (0, 0)])
-    for z in (-w, -.035, w - .07):
-        face(body, [(nose + .012, belt, z), (nose + .012, belt, z + .07), (nose + .012, head, z + .07),
-                    (nose + .012, head, z)], (1, 0, 0), kind='trim')
-    face(body, [(nose, head, -w), (nose, head, w), (nose, eave, w), (nose, eave, -w)], (1, 0, 0))
-    # bonnet top and grille
-    bw = w - .28
-    face(body, [(nose, 1.52 - sink, -bw), (h, 1.32 - sink, -bw), (h, 1.32 - sink, bw), (nose, 1.52 - sink, bw)],
-         (0, 1, 0))
-    face(body, [(h, y0 + .1, -bw), (h, y0 + .1, bw), (h, 1.32 - sink, bw), (h, 1.32 - sink, -bw)], (1, 0, 0))
-    for k in range(7):
-        y = .7 - sink + k * .08
-        face(T('iron'), [(h + .015, y, -.45), (h + .015, y, .45), (h + .015, y + .045, .45), (h + .015, y + .045, -.45)],
-             (1, 0, 0), kind='trim')
-    for z in (-bw + .2, bw - .2):
-        lamp = [(h + .02, 1.05 - sink + .12 * math.sin(math.tau * i / 8), z + .12 * math.cos(math.tau * i / 8))
-                for i in range(8)]
-        face(T('iron' if burnt else 'worn_white'), lamp, (1, 0, 0), kind='trim')
-    for x in (-h - .1, h + .02):
-        _trim(p, x, -w + .02, x + .1, w - .02, .48 - sink, .68 - sink, T('iron'))
-    # underside, so nothing shows through under the body
-    face(T('iron'), [(-h, y0 + .12, -w + .1), (nose, y0 + .12, -w + .1), (nose, y0 + .12, w - .1),
-                     (-h, y0 + .12, w - .1)], (0, -1, 0), kind='trim')
-    for x in (rear, front):
-        for s in (-1, 1):
-            if state == 'wreck':
-                _trim(p, x - .3, s * (w - .35) - .2, x + .3, s * (w - .35) + .2, 0, .35, T('concrete_stained'))
-            else:
-                assets.wheel(p, x, r - (.08 if burnt else 0), s * (w - .17), r - (.08 if burnt else 0), .32, 2)
-            _trim(p, x - .72, s * (w - .42) - .02, x + .72, s * (w - .42) + .02, .45 - sink, 1.22 - sink, T('iron'))
-    if state == 'ok' and rng.random() < .6:                                      # luggage rack and bundles
-        for z in (-w + .3, w - .3):
-            _bar(p, T('iron'), (-h + .6, eave + .52, z), (nose - .9, eave + .52, z), .03)
-            for k in range(4):
-                x = -h + .6 + k * (nose + h - 1.5) / 3
-                _bar(p, T('iron'), (x, eave + .2, z), (x, eave + .52, z), .02)
-        x = -h + .8
-        while x < nose - 2.0:
-            _trim(p, x, -w + .4, x + rng.uniform(.6, 1.1), w - .4, eave + .34, eave + .34 + rng.uniform(.25, .5),
-                  T(rng.choice(('canvas_cream', 'canvas_green', 'wood_bare', 'canvas_blue'))))
-            x += 1.4
-    iron, dark = T('iron'), T('tar')
-    for s in (-1, 1):
-        for k in range(7):                                       # the sliding bar across each window
-            x0, x1 = -h + .1 + k * (nose + h - .1) / 7, -h + (k + 1) * (nose + h - .1) / 7
-            _trim(p, x0, s * (w - .045) - .008, x1, s * (w - .045) + .008, head - .28, head - .24, iron)
-        _bar(p, iron, (nose, 1.9 - sink, s * w), (nose + .3, 2.0 - sink, s * (w + .2)), .018)        # mirrors
-        _trim(p, nose + .28, s * (w + .2) - .03, nose + .34, s * (w + .2) + .09, 1.75 - sink, 2.08 - sink, dark)
-        for y, z, tex in ((1.05, w - .22, 'worn_red'), (1.3, w - .22, 'worn_orange')):               # tail lamps
-            _trim(p, -h - .03, s * z - .09, -h, s * z + .09, y - sink, y + .16 - sink, T(tex), bottom=True)
-        for c in (rear, front):                                   # mud flaps and arch lips
-            _trim(p, c - .82, s * (w - .12) - .1, c - .76, s * (w - .12) + .1, .22 - sink, .7 - sink, dark)
-    for x, s in ((-h, -1), (nose, 1)):                            # destination board over the glass
-        _trim(p, x + s * .02 - .02, -.75, x + s * .02 + .02, .75, head + .03, head + .24, dark, bottom=True)
-    for y in (.3, .5):                                            # step under the passenger door
-        _trim(p, nose - .75, w - .1, nose - .1, w + .03, y - sink, y + .04 - sink, iron, bottom=True)
-    _bar(p, dark, (-h + .5, .45 - sink, -w + .35), (-h - .2, .42 - sink, -w + .35), .06, 6)          # exhaust
-    p.block(-h, -w, nose, w, 0, 2.6)
-    p.block(nose, -w + .22, h, w - .22, 0, 1.5 - sink)
+    size = (length / 12.9 + width / 3.5) / 2
+    assets._stamp(p, 'game_bus', yaw=math.radians(182.2), scale=(length / 12.9, size, width / 3.5))
+    p.block(-length / 2 + 0.1, -width / 2, length / 2 - 0.1, width / 2, 0, 2.9)
     return p
 
 

@@ -806,16 +806,17 @@ def terrain_stair(rng, width=6.0, length=8.0, rise=3.0, left=(), right=()):
             if i < len(beside) and abs(beside[i] - y) > 0.4:
                 low, high = sorted((beside[i], y))
                 _box(p, x, i * going, x + 0.4, (i + 1) * going, low - 0.1, high + 0.05, T('block'),
-                     kind='trim', solid=False, base=0.0)
+                     kind='trim', solid=True, base=0.0)
     return p
 
 
 def terrain_retaining(rng, length=6.0, low=0.0, high=3.0):
     """A stretch of retaining wall along x, 1.5 m in front (+z) of where the piece stands; the ground behind it
-    is at `high`.  Its ends are corners to fire round, so it counts as wall; the cliff itself stops walking."""
+    is at `high`.  Its ends are corners to fire round, so it counts as wall; it is solid, as the cliff behind it stands further
+    in than the face of the wall."""
     p = Piece()
     h = length / 2
-    _box(p, -h, 0.85, h, 2.15, low - 0.15, high + 0.03, T('block'), solid=False, base=low)
+    _box(p, -h, 0.85, h, 2.15, low - 0.15, high + 0.03, T('block'), solid=True, base=low)
     _box(p, -h, 0.8, h, 2.2, high - 0.12, high + 0.06, T('concrete_stained'), kind='trim', solid=False)
     return p
 

@@ -32,7 +32,7 @@ PAINT = {
     'rose': (158, 112, 100), 'blue': (104, 122, 132), 'green': (114, 128, 98), 'yellow': (178, 150, 86),
     'grey': (128, 124, 114), 'turquoise': (94, 130, 120),
 }
-WEAR = ('clean', 'worn', 'wrecked')
+WEAR = ('clean', 'worn', 'wrecked', 'fine')     # fine: freshly painted, a well-kept quarter
 # wood and iron paint on doors and shutters
 JOINERY = {'green': (58, 82, 64), 'blue': (58, 76, 96), 'brown': (90, 62, 42), 'red': (108, 52, 40)}
 
@@ -220,6 +220,14 @@ def _plaster_picture(colour, wear, seed, w=SIZE, h=SIZE, upper=False):
     base = np.array(PAINT[colour], float)
     img = _solid(base, w, h)
     y = np.arange(h, dtype=float)[:, None] / h
+    if wear == 'fine':                                 # one even coat: no patches, streaks, cracks or damp
+        img = _age(_solid(np.clip(base * 1.14 + 8, 0, 255), w, h), seed + 5, 2.0, 2.0)
+        img = _shade(img, relief(spec(seed + 9, w, h, 12, 90, 0.9), 1.2))
+        if not upper:                                  # a low dressed plinth, a little darker
+            plinth = int(h * 0.86)
+            img[plinth:] = img[plinth:] * 0.86
+            _rect(img, 0, plinth - 2 * k, w, plinth, (232, 226, 210), 0.5)
+        return img
     # old coats showing through, and newer patches that do not match
     old = mask01(spec(seed + 1, w, h, 3, 48, 1.5), 1.0, 0.5)
     img = _mix(img, base * 0.62 + (96, 92, 80) * np.array(0.38), old * 0.55)
@@ -760,9 +768,10 @@ def _leaf(img, x0, y0, x1, y1, colour, seed, hang=0):
     img[:] = _mix(img, face, m)
 
 
-def facade(style, colour='cream', variant=0):
-    """A painted storey for upper floors and blocks nobody enters.  The floor is the bottom edge."""
-    return _tga(_facade_picture(style, colour, variant))
+def facade(style, colour='cream', variant=0, fine=False):
+    """A painted storey for upper floors and blocks nobody enters.  The floor is the bottom edge.
+    fine: freshly painted, for a well-kept quarter."""
+    return _tga(_facade_picture(style, colour, variant, fine))
 
 
 _WIDE = {            # the four bays of a wide facade: top left, top right, bottom left, bottom right
@@ -775,15 +784,15 @@ _WIDE = {            # the four bays of a wide facade: top left, top right, bott
 }
 
 
-def facade_wide(style, colour):
+def facade_wide(style, colour, fine=False):
     """Two bays by two storeys, no two alike (6 x 6 m): for long walls, where one bay repeated is plain to see."""
-    a, b, c, d = (_facade_picture(s, colour, v) for s, v in _WIDE[style])
+    a, b, c, d = (_facade_picture(s, colour, v, fine) for s, v in _WIDE[style])
     return _tga(np.concatenate([np.concatenate([a, b], 1), np.concatenate([c, d], 1)], 0))
 
 
-def _facade_picture(style, colour, variant):
+def _facade_picture(style, colour, variant, fine=False):
     seed = 200 + 13 * list(PAINT).index(colour) + FACADES.index(style) + 1000 * variant
-    wear = {'burnt': 'wrecked'}.get(style, 'worn')
+    wear = {'burnt': 'wrecked'}.get(style, 'fine' if fine else 'worn')
     img = _plaster_picture(colour, wear, seed, _F, _F) * 1.14 + 11      # upper walls catch more sun than the street
     rng = np.random.default_rng(seed)
     joinery = JOINERY[list(JOINERY)[(list(PAINT).index(colour) + variant) % 4]]
@@ -862,24 +871,32 @@ def _facade_picture(style, colour, variant):
         body = _age(_solid((100, 104, 98), _F, _F), seed + 2, 12.0, 3.0)
         body = _shade(body, np.where(slat < 12, 18 - slat * 1.5, -(slat - 12) * 2.4))
         body = np.where((slat < 2)[..., None], body * 0.5, body)
-        body = _streaks(body, seed + 3, 0.5)
-        body = _mix(body, (108, 68, 42), mask01(spec(seed + 4, _F, _F, 3, 80, 1.1)
-                                                + np.arange(_F)[:, None] / _F * 2.0, 2.4, 0.9) * 0.7)
-        spray = ((52, 60, 92), (112, 40, 32), (170, 164, 146), (30, 28, 26))[int(rng.integers(4))]
-        word = ('NANDO', 'PAZ', 'LOS 4', 'TITO', 'R+M', 'VIVA')[int(rng.integers(6))]
-        tag = pt.text(_F, _F, word, ('hand', 'script', 'condensed')[seed % 3], (90, 250, 420, 390), arch=18)
-        tag = pt.warp(pt.grow(tag, 2), spec(seed + 6, _F, _F, 30, 200, 0.4) * 2, spec(seed + 7, _F, _F, 30, 200, 0.4) * 2)
-        pt.put(body, tag * mask01(spec(seed + 5, _F, _F, 40, 200, 0.4), -1.0, 1.4), spray, 0.8)
+        if not fine:                                                      # streaks and rust on the shutter
+            body = _streaks(body, seed + 3, 0.5)
+            body = _mix(body, (108, 68, 42), mask01(spec(seed + 4, _F, _F, 3, 80, 1.1)
+                                                    + np.arange(_F)[:, None] / _F * 2.0, 2.4, 0.9) * 0.7)
         img[108:_F, 52:460] = body[108:_F, 52:460]
         _rect(img, 52, 108, 460, 128, (20, 16, 12), 0.6)
         for x0 in (44, 460):
             _rect(img, x0, 108, x0 + 8, _F, (52, 48, 40))
         _rect(img, 52, 478, 460, 492, (58, 54, 46))
         _rect(img, 220, 462, 292, 476, (40, 36, 30))
-        img = _rising_damp(img, seed + 6, 0.1, 0.6)
+        if not fine:
+            img = _rising_damp(img, seed + 6, 0.1, 0.6)
     _ledge(img, -8, 0, _F + 8, 26, seed + 90, drop=26)                    # the string course between storeys
-    _drips(img, -40, _F + 40, 28, seed + 91, 120, 0.32)
+    if not fine:
+        _drips(img, -40, _F + 40, 28, seed + 91, 120, 0.32)
     return pt.half(img)
+
+
+def lamp_glass(lit):
+    """The glass of a lamp.  Working lamps: clear, pale glass with a soft highlight, which the light map turns bright
+    while the lamp is on; unlit: dull and dirty, for dead or broken lamps."""
+    y, x = np.mgrid[0:SIZE, 0:SIZE] / SIZE - 0.5
+    if not lit:
+        return _tga(_age(_solid((74, 80, 78)), 171, 12.0, 5.0))
+    glow = np.clip(1.0 - np.hypot(x, y) * 1.6, 0, 1)
+    return _tga(_mix(_solid((138, 150, 148)), (206, 208, 196), glow))
 
 
 # --- names ------------------------------------------------------------------------------------------------
@@ -900,6 +917,8 @@ for _c in PAINT:
     for _s in FACADES:
         _add('facade_%s_%s' % (_s, _c), 'wall_stone@mku_fc_%s_%s' % (_s, _c), facade, _s, _c)
         _add('facade_wide_%s_%s' % (_s, _c), 'wall_stone@mku_fw_%s_%s' % (_s, _c), facade_wide, _s, _c)
+        _add('facade_fine_%s_%s' % (_s, _c), 'wall_stone@mku_ff_%s_%s' % (_s, _c), facade, _s, _c, 0, True)
+        _add('facade_fine_wide_%s_%s' % (_s, _c), 'wall_stone@mku_fg_%s_%s' % (_s, _c), facade_wide, _s, _c, True)
 for _k in ('red', 'brown', 'pale', 'sooty'):
     _add('brick_' + _k, 'wall_stone@mku_brick_' + _k, brick, _k)
 _add('block', 'wall_stone@mku_block', blockwork, False)
@@ -932,6 +951,10 @@ for _k in ('bare', 'dark', 'green', 'blue'):
 for _k in ('red', 'blue', 'green', 'yellow'):
     _add('awning_' + _k, 'obj_cloth@mku_awning_' + _k, awning, _k)
 _add('goods', 'obj_wood@mku_goods', goods)
+_add('lamp_lit', 'obj_misc@mku_lamp_lit', lamp_glass, True)
+_add('lamp_off', 'obj_misc@mku_lamp_off', lamp_glass, False)
+_add('lamp_bulb', 'obj_misc@mku_lamp_bulb', lamp_glass, True)     # festoon bulbs: lit by the string, not one by one
+_add('lamp_gear', 'wall_metal@mku_lamp_gear', paint_metal, 'white')    # named so its own lamp ignores it
 
 textures.MAKERS.update(MAKERS)
 

@@ -389,14 +389,15 @@ def mural(rng, kind=None, width=3.6, y=0.5, high=2.4):
     return p
 
 
-def wall_lamp(rng, y=2.6):
+def wall_lamp(rng, y=2.6, lit=True):
     """A lantern on a scrolled iron arm."""
     p = Piece()
     iron = T('iron')
     box(p, iron, -.06, 0, .06, .05, y - .2, y + .2, bottom=True)
     tube(p, iron, [(0, y - .12, .04), (0, y + .14, .2), (0, y + .18, .46), (0, y + .08, .54)], .02, sides=4)
     tube(p, iron, arc(0, y + .03, .2, .1, 0, 320, 9, 'zy'), .01, sides=3)
-    lathe(p, T('paint_white'), [(.07, y - .24), (.11, y + .02)], 0, .54, 6, cap=False)
+    lathe(p, T('lamp_lit' if lit else 'lamp_off'), [(.07, y - .24), (.11, y + .02)], 0, .54, 6, cap=False,
+          kind='glow' if lit else 'trim')
     lathe(p, iron, [(.02, y - .3), (.075, y - .24)], 0, .54, 6, cap=False)
     lathe(p, iron, [(.15, y + .02), (.05, y + .11), (0.0, y + .16)], 0, .54, 6)
     lathe(p, iron, [(0.0, y + .0), (.15, y + .02)], 0, .54, 6, cap=False)
@@ -563,7 +564,32 @@ def street_clock(rng, colour=None):
     return p
 
 
-def ornate_lamp(rng, arms=None, colour=None):
+def festoon(rng, length=10.0, high=4.3, sag=0.55):
+    """A string of small bulbs sagging from (-length/2, high) to (length/2, high), along x.  It blocks nothing;
+    hang it over head height, between posts or walls.  The map lights it softly (kit/lamps.py)."""
+    p, wire = Piece(), Piece()
+    n = max(4, int(length / 1.1))
+    def at(t):
+        return (-length / 2 + length * t, high - sag * 4 * t * (1 - t), 0.0)
+    wire.tube([at(i / 6) for i in range(7)], [0.018] * 7, T('iron'), sides=3, cap=False)
+    for (texture, level, _), mesh in wire.meshes.items():          # drawn flat: it needs no light map
+        m = p.mesh(texture, level, 'glow')
+        m.verts, m.uvs, m.faces = mesh.verts, mesh.uvs, mesh.faces
+    bulbs = p.mesh(T('lamp_bulb'), 1, 'glow')
+    r = 0.075
+    for i in range(n):
+        x, y, z = at((i + 0.5) / n)
+        y -= r + 0.02
+        top, bottom = (x, y + r, z), (x, y - r * 1.3, z)
+        round_ = [(x + r, y, z), (x, y, z + r), (x - r, y, z), (x, y, z - r)]
+        for a, b in zip(round_, round_[1:] + round_[:1]):
+            for tip, way in ((top, 1), (bottom, -1)):
+                out = ((a[0] + b[0]) / 2 - x, way * r, (a[2] + b[2]) / 2 - z)
+                bulbs.poly([a, b, tip], [(0.1, 0.55), (0.2, 0.55), (0.15, 0.45)], out)     # off centre: warmer
+    return p
+
+
+def ornate_lamp(rng, arms=None, colour=None, lit=True):
     """A cast-iron plaza lamp, one lantern on top or three."""
     arms = arms or rng.choice((1, 3, 3))
     paint = T('paint_' + colour) if colour else T('iron')
@@ -573,7 +599,8 @@ def ornate_lamp(rng, arms=None, colour=None):
 
     def lantern(x, y):
         lathe(p, paint, [(.04, y), (.12, y + .08)], x, 0, 6, cap=False)
-        lathe(p, T('canvas_cream'), [(.12, y + .08), (.18, y + .4)], x, 0, 6, cap=False)
+        lathe(p, T('lamp_lit' if lit else 'lamp_off'), [(.12, y + .08), (.18, y + .4)], x, 0, 6, cap=False,
+              kind='glow' if lit else 'trim')
         lathe(p, paint, [(.0, y + .38), (.24, y + .4), (.08, y + .54), (.03, y + .62), (0.0, y + .7)], x, 0, 6)
     lantern(0.0, 3.6)
     if arms == 3:
@@ -582,6 +609,7 @@ def ornate_lamp(rng, arms=None, colour=None):
             tube(p, paint, arc(s * .24, 3.08, 0, .13, -60 if s > 0 else 240, 240 if s > 0 else -60, 9), .012, sides=3)
             lantern(s * .6, 3.2)
     p.block(-.2, -.2, .2, .2, 0, 2.6)
+    p.post = True
     return p
 
 
@@ -674,7 +702,7 @@ def poster_column(rng):
     return p
 
 
-STREET = [street_clock, ornate_lamp, flagpole, litter_bin, bollard_chain, poster_column]
+STREET = [street_clock, ornate_lamp, festoon, flagpole, litter_bin, bollard_chain, poster_column]
 FACADE = [house_front, church_front, window, window_grille, door_surround, iron_balcony, shop_awning, shop_sign,
           cornice, tile_eave, drainpipe, ac_unit, laundry_line, poster_wall, mural, wall_lamp, wall_clock, bell_gable,
           rose_window, pilaster]

@@ -35,6 +35,7 @@ run the checks.
 | People, dialogue, fights | [docs/AGENT-STORY.md](docs/AGENT-STORY.md) |
 | Scripted events, timers, New Game, Lua | [docs/AGENT-SCRIPTS.md](docs/AGENT-SCRIPTS.md) |
 | What can be done on a loaded map, by script and by Lua | [docs/CAPABILITIES.md](docs/CAPABILITIES.md) |
+| Questions modders have asked, and what is still open | [docs/QUESTIONS.md](docs/QUESTIONS.md) |
 | Offline checks, testing in the game, packaging | [docs/AGENT-CHECKING.md](docs/AGENT-CHECKING.md) |
 | Splitting the work among subagents, tools to install | [docs/AGENT-TEAM.md](docs/AGENT-TEAM.md) |
 

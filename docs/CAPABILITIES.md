@@ -44,7 +44,7 @@ taken out of the squad and put back; the main character cannot be removed that w
 | Bring onto the map | `MySector`, `LocationInSector`, `LoadMe()` (`s.place_now`) **[game]** | `CreatePlayerPatrol`, `LoadGlobalMonster` **[name]** |
 | Kill | `who.KillMe()`, `ForceKillByID(id)` **[game]** | none found |
 | Make hostile, friendly, neutral | `BecomeEnemy`, `BecomeFriend`, `BecomeNeutral` (`attack()` in quest.py) **[game]** | `ClearLocalAttitudes`, `RebuildSides` **[name]** |
-| Make someone shoot | no direct order found; see "Shooting" | none found |
+| Make someone shoot | no direct order; give them an enemy, see "Shooting" **[game]** | none found |
 | Change model | `ChangeModel(ININame, model)` **[shipped]** | none found |
 | Gear | `AddItem`, `DelItem` **[game]** | `AddItem`, `DeleteItem`, `HasItem`, `GetHands`, `DropStuff` **[shipped]** |
 | Money | `AddMoney`, `DecMoney`, `GetMoney` **[game]** | `Engine.AddMoney`, `Engine.DecMoney` **[shipped]** |
@@ -131,40 +131,51 @@ DoLua("Play3dSound([[Sounds\\Weapon\\Shoot\\SVD.WAV]], x, y, z, 700, 900)");
 s.later(1, 'TargetFalls')          # the step holds s.kill(target)
 ```
 
-There is no muzzle flash or bullet.  Nothing was found that tells a person or a rifle to fire.  Untried idea: spawn a
-shooter who is hostile to the target only and let the game's AI fire.
+There is no muzzle flash, bullet or blood.
 
-## Containers
+**A real shot** **[game]**: put a marksman squad and a target squad on the map, then name the target their enemy.
+The marksman fires by themselves and the hit is a real one.
 
-Any solid object opens as a container when its record in the map files has `DO OPEN <box file> <number>`
-([FORMATS.md](FORMATS.md)); without it a box is only scenery.  It is set when the map is built, not by a script.
-The kit's `stash_crate` asset does this.  The game's lists are titled `Army crate`, `Weapon crate` and `Locker`
-**[shipped]**.
+```
+marksman.BecomeEnemy(target);
+marksman.BecomeFriend(Object[601:Player]);      # without this, one run turned the marksman on the player
+marksman.MySector.RebuildAttitudes();
+```
 
-## Calling Lua from a script, and back
+- Unarmed targets start running.
+- The marksman walks closer until in range, goes prone and fires.  With EyeSight 200 and a scoped .50 rifle that was
+  about 100 m, which matches the sight rule for aiming, `55 + 25 x EyeSight / 100` metres ([AI.md](AI.md)).  A scope
+  with a long `Distance` did not let them fire from 183 m.
+- EyeSight 600 made the marksman fire from more than 150 m.  They walk until they can lie down with a clear shot.
+- **Open:** whether Camouflage or a ghillie suit (`Sniper camouflage`) changes what the target does.
 
-- Script to Lua: `DoLua("...")`; `DoLua("return ...")` gives a value back **[game]**.  Show what came back, and use
-  `pcall` while trying something, so the message carries Lua's complaint:
-  `ShowDialog(("Lua: " + DoLua("local ok, a = pcall(F, 1) return tostring(ok) .. ' ' .. tostring(a)")), 4);`
-- A character's number in the middle: `DoLua((("GetMonsterByID(" + who.LocalID) + "):Say('Hello')"));`
-- **Backslashes:** the script turns `\\` into `\` before Lua sees it, and Lua reads that `\` as an escape.  `\O` is
-  rejected (nothing happens, `HLA.log` says `invalid escape sequence`); `\b` silently changes the name and can
-  crash the game.  Put paths in long brackets: `[[Objects\\file.obj]]`.
-- `pcall` catches a Lua error, not a crash inside the game.
-- Lua to script, built-in functions: the table `UserFuncs` **[game]**.
-- Lua to script, anything else: `throw("EventName")`, with the script listening for the event **[shipped]**.
+## Stance and shock
 
-Lua events: `Sector loaded`, `Before sector unload`, `Battle end`, `Car destroyed`, `Player takes `,
-`Player loses ` (the last two end with a space) **[shipped]**, `Battle start` **[name]**.  Lua can also add
-right-click actions to items and map objects (`AddItemContextMenu`, `AddMeshAction`) **[shipped]**.
+Lua calls, by the character's number, both **[game]**:
 
-## Not found
+| Call | Effect |
+|---|---|
+| `MonsterSetPose(number, 0, 0)` | lie down |
+| `MonsterSetPose(number, 2, 0)` | stand up |
+| `MonsterGetShocked(number, 30000, 0)` | the character stays where they are, and kneels |
 
-No way was found to change walls, doors, lights or walking routes during play, to move the camera, or to order one
-person to shoot another.
+Call them as `pcall(UserFuncs.X or X, ...)`.  **Open:** the unit of the shock's second number.
+
+## Sight and hearing
+
+The game's own quests ask these **[shipped]**, each giving 1 for yes:
+
+| Question | Quest script |
+|---|---|
+| Can one character see another? | `who.CanSee(other) == 1` |
+| Seen or heard? | `who.CanSeeOrHear(other, 1)` |
+| Has it heard someone? | `who.HearedSound(other) == 1` |
+| Can it see any of the player's squad? | `who.CanSeePlayerTeam(1) == 1` |
+
+No Lua call for this has been found to work.
 
 ## To try next
 
-Sight and hearing (`CanSee`, `CanHear`), something happening when the squad reaches a spot, disguises, a locked exit,
+Sight and hearing in our own scenes, something happening when the squad reaches a spot, disguises, a locked exit,
 taking the squad's weapons and giving them back, wounds, reinforcements, sending the squad to another map, what
-survives saving and loading, and the lone AI shooter above.
+survives saving and loading.

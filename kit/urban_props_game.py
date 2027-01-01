@@ -16,6 +16,7 @@ import gamevehicles
 import geom
 import maps
 import settings
+import urban_textures
 from geom import Piece
 
 # layout asset name: (level, record name or object number, stops walking?)
@@ -45,6 +46,7 @@ MODELS = {
     'game_car_coupe': ('Artrigo', 'EO338car_02_2SHARED', True),
     'game_police_car': ('Kampesino', 'EO111Police_Car_01SHARED', True),
     'game_jeep': ('Artrigo', 'EO1009gaz-69SHARED', True),
+    'game_bus': ('FakirovAmbush', 'EO846Object03', True),       # 12.9 x 3.5 x 4 m, lies along x
     # containers, barrels, boxes
     'game_barrel': ('Artrigo', 'EO1423i_barrel_001SHARED', True),
     'game_wood_barrel': ('CiudadDeOro', 'EO780s_wood_barrel_03SHARED', True),
@@ -171,22 +173,44 @@ def size(name):
     return every.max(0) - every.min(0)
 
 
+def _glass(name, texture, verts, uvs, face):
+    """Is this face of a game lamp the glass the light comes out of?"""
+    p = verts[list(face)]
+    if name == 'game_lamp':                     # the panes of the lantern: a patch of the post's picture
+        u, v = uvs[list(face)].mean(0)
+        return 3.7 < p[:, 1].mean() < 4.45 and 0.34 < u < 0.74 and 0.2 < v < 0.5
+    if name == 'game_lamp_arm' and texture.endswith('streetlamp_001a') and p[:, 0].min() > 0.18 and p[:, 1].max() < 5.3:
+        n = np.cross(p[1] - p[0], p[2] - p[0])  # the bulb, and the inside of the shade over it
+        bulb = p[:, 0].min() > 0.4 and p[:, 0].max() < 0.54 and p[:, 1].max() < 5.18
+        return bulb or n[1] < -0.5 * np.linalg.norm(n)
+    return False
+
+
+def _lamp_parts(name, lit, wreck=False):
+    """read(), with a lamp's glass taken out as parts of its own: (texture, verts, uvs, faces, kind)."""
+    for texture, verts, uvs, faces in read(name, wreck):
+        if name in POSTS and not wreck:
+            glass = [f for f in faces if _glass(name, texture, verts, uvs, f)]
+            if glass and (lit or name == 'game_lamp'):      # an unlit hanging bulb is left as the game drew it
+                faces = [f for f in faces if f not in glass]
+                yield (urban_textures.T('lamp_lit' if lit else 'lamp_off'), verts, uvs, glass,
+                       'glow' if lit else 'trim')
+        yield texture, verts, uvs, faces, 'trim'
+
+
 def prop(name):
     """A layout asset function for one of MODELS."""
-    def build(rng):
+    def build(rng, lit=True):                   # lit: a lamp's glass glows and gives light; False: a dead one
         p = Piece()
-        for texture, verts, uvs, faces in read(name):
-            mesh = p.mesh(texture, 1, 'trim')
-            base = len(mesh.verts)
-            mesh.verts += [tuple(map(float, v)) for v in verts]
-            mesh.uvs += [tuple(map(float, t)) for t in uvs]
-            mesh.faces += [tuple(int(i) + base for i in f) for f in faces]
+        for texture, verts, uvs, faces, kind in _lamp_parts(name, lit):
+            _add_part(p.mesh(texture, 1, kind), verts, uvs, faces)
         if MODELS[name][2]:
             every = np.concatenate([v for _, v, _, _ in read(name)])
             body = every[every[:, 1] < 1.8]
             (x0, z0), (x1, z1) = body[:, (0, 2)].min(0), body[:, (0, 2)].max(0)
             if name in POSTS:
-                x0, z0, x1, z1 = -0.18, -0.18, 0.18, 0.18
+                x = -0.38 if name == 'game_lamp_arm' else 0.0       # the arm's pole is off the middle
+                x0, z0, x1, z1 = x - 0.18, -0.18, x + 0.18, 0.18
             p.block(float(x0), float(z0), float(x1), float(z1), 0, min(float(every[:, 1].max()), 2.6))
         return p
     build.__name__ = name
@@ -194,18 +218,23 @@ def prop(name):
     return build
 
 
-def stamp(p, name, x=0.0, y=0.0, z=0.0, yaw=0.0, scale=(1.0, 1.0, 1.0), wreck=False, level=1):
+def _add_part(mesh, verts, uvs, faces):
+    """Add the given faces, with only the corners they use."""
+    used = sorted({int(i) for f in faces for i in f})
+    index = {v: len(mesh.verts) + k for k, v in enumerate(used)}
+    mesh.verts += [tuple(map(float, verts[i])) for i in used]
+    mesh.uvs += [tuple(map(float, uvs[i])) for i in used]
+    mesh.faces += [tuple(index[int(i)] for i in f) for f in faces]
+
+
+def stamp(p, name, x=0.0, y=0.0, z=0.0, yaw=0.0, scale=(1.0, 1.0, 1.0), wreck=False, level=1, lit=True):
     """Put a game model into the piece p: yaw in radians, scale (x, y, z) before turning.  wreck: the burnt-out
     skin of a breakable car.  Draws only; the caller blocks what it must."""
     sx, sy, sz = scale
-    for texture, verts, uvs, faces in read(name, wreck):
-        mesh = p.mesh(texture, level, 'trim')
-        base = len(mesh.verts)
-        for v in verts:
-            a, b = geom.turn(float(v[0]) * sx, float(v[2]) * sz, yaw)
-            mesh.verts.append((a + x, float(v[1]) * sy + y, b + z))
-        mesh.uvs += [tuple(map(float, t)) for t in uvs]
-        mesh.faces += [tuple(int(i) + base for i in f) for f in faces]
+    for texture, verts, uvs, faces, kind in _lamp_parts(name, lit, wreck):
+        moved = [(a + x, float(v[1]) * sy + y, b + z) for v in verts
+                 for a, b in [geom.turn(float(v[0]) * sx, float(v[2]) * sz, yaw)]]
+        _add_part(p.mesh(texture, level, kind), moved, uvs, faces)
 
 
 PROPS = {name: prop(name) for name in MODELS}

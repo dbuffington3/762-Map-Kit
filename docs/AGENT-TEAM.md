@@ -112,3 +112,35 @@ Get variety into NPC clothing and faces. Read docs\CHARACTERS.md, FORMATS.md, AG
    repository. Faces must look natural.
 You own kit\characters*.py, docs\CHARACTERS.md and <world>\characters.
 ```
+
+## Speed: always ask whether this can run side by side
+
+Standing rule: before starting any long job, ask what in it can run at the same time, and do that.
+
+**What actually needs what**
+
+| Step | The game on screen | HLA.exe | Files in the game folder |
+|---|---|---|---|
+| Geometry, textures, lighting, Blender bake, pack, renders | no | no | no (reads game data at most) |
+| Level compile (`HLA.exe -levelbuild`) | no | yes, minimized | reads; writes logs into `<game>/Log` |
+| Quest script build | no | no | no |
+| Install (maps, sectors, quest script, townspeople) | must be closed | no | writes |
+| Testing what it looks and plays like | yes | yes | reads |
+
+**Already side by side:** `build_all.py --jobs N` builds and lights many maps at once. Several `build_all.py` runs
+with different `--work` folders can run together, as long as no map is in two of them. Research, model work,
+renders and checks run in helper agents while builds run. Two builds of the same map, or two steps writing the
+same shared file (quest script, townspeople), must not overlap: run the shared steps once, after all builds.
+
+**The level compiler: use spare copies.** Set `MAPKIT_COMPILERS` to a folder of spare game copies, one
+sub-folder each with the exe renamed `mkc<n>.exe` (here `D:/HL-compile/copies`, five of them), and `build_all.py`
+compiles on all of them at once. Without it the kit compiles one map at a time in the game folder. A copy compiles
+while other compiles run, and needs neither the real game folder nor the
+game closed. What such a copy needs (found by removing files and recompiling, about 230 MB): the renamed exe, its DLLs and MemoryStability.asi, settings.xml and the small config files, `Data/HardLife.zip`, `Data/lang.en.zip` and the `ground_*` and `plant_*` textures in `Data/Media`. A missing piece can raise an error box or open E6Config.
+
+**Other things that save time**
+- Use the `[TEST] Map menu` item to jump between maps instead of starting new games.
+- Take small screenshots and chain several actions between them.
+- Install while the game is closed in one batch, not once per fix.
+- Give each build a fresh `--work` folder; maps whose log ends in `done` are skipped, which restarts a stopped run.
+- The graphics card is shared: queue heavy ComfyUI model jobs one at a time.

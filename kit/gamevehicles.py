@@ -3,6 +3,7 @@
 The game ships them as text DirectX meshes in Data\\HardLife.zip (ACTORS\\DESTRUCTIBLES).  They are read at build
 time and nothing of them is kept in the kit: a layout names a model, the built level (on your machine) holds it.
 """
+import functools
 import os
 import re
 import zipfile
@@ -88,32 +89,57 @@ MODELS = {'ural': 'URAL_0', 'ural_tent': 'URAL_TENT_0', 'ural_open': 'URAL_OPEN_
           'police': 'POLICECAR_0', 'ural_civ': 'URAL_CIV_0', 'unimog': 'UNIMOG_0'}
 
 
-def vehicle(model):
-    """A layout asset function for the game's model `model` (e.g. 'URAL_0')."""
-    def build(rng):
-        parts = read(model)
-        every = np.concatenate([v[np.unique(np.array(t))] for _, v, _, t in parts])
+def placed(model):
+    """The model's parts turned and moved as the kit places it: front +z, standing on y = 0, centred."""
+    parts = read(model)
+    every = np.concatenate([v[np.unique(np.array(t))] for _, v, _, t in parts])
+    lo, hi = every.min(0), every.max(0)
+    if hi[0] - lo[0] > hi[2] - lo[2]:                   # most are drawn facing +x; the kit's front is +z
+        parts = [(t, np.column_stack((-v[:, 2], v[:, 1], v[:, 0])), uv, f) for t, v, uv, f in parts]
+        every = np.column_stack((-every[:, 2], every[:, 1], every[:, 0]))
         lo, hi = every.min(0), every.max(0)
-        if hi[0] - lo[0] > hi[2] - lo[2]:               # most are drawn facing +x; the kit's front is +z
-            parts = [(t, np.column_stack((-v[:, 2], v[:, 1], v[:, 0])), uv, f) for t, v, uv, f in parts]
-            every = np.column_stack((-every[:, 2], every[:, 1], every[:, 0]))
-            lo, hi = every.min(0), every.max(0)
-        shift = np.array(((lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2))
+    shift = np.array(((lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2))
+    return [(t, v - shift, uv, f) for t, v, uv, f in parts], every - shift
+
+
+@functools.lru_cache(maxsize=None)
+def _bodywork(model):
+    """Which triangles take an owner's paint (found once: it takes some seconds)."""
+    import vehicle_paint
+    import vehicles
+    key = next(k for k, m in MODELS.items() if m == model)
+    return vehicle_paint.bodywork(key, placed(model)[0], vehicles.PAINTWORK)
+
+
+def vehicle(model):
+    """A layout asset function for the game's model `model` (e.g. 'URAL_0').  paint: (tag, (r, g, b)) puts an
+    owner's colour on its bodywork only (vehicles.py, vehicle_paint.py)."""
+    def build(rng, paint=None):
+        parts, body = placed(model)
         p = Piece()
-        for texture, verts, uvs, tris in parts:
-            mesh, index = p.mesh({'mirror_rnd': 'mirror', '': 'obj_metal@barrel_001j'}.get(texture, texture)), {}
-            for tri in tris:
-                for v in tri:
-                    if v not in index:
-                        index[v] = len(mesh.verts)
-                        mesh.verts.append(tuple(map(float, verts[v] - shift)))
-                        mesh.uvs.append(tuple(map(float, uvs[v])))
-                mesh.faces.append(tuple(index[v] for v in tri))
+        for n, (texture, verts, uvs, tris) in enumerate(parts):
+            worn = {'mirror_rnd': 'mirror', '': 'obj_metal@barrel_001j'}.get(texture, texture)
+            shares = [(worn, tris)]
+            if paint:
+                import vehicles
+                painted = _bodywork(model)[n]
+                shares = [(worn, [t for t, yes in zip(tris, painted) if not yes]),
+                          (vehicles.painted(worn, *paint), [t for t, yes in zip(tris, painted) if yes])]
+            for name, share in shares:
+                if not share:
+                    continue
+                mesh, index = p.mesh(name), {}
+                for tri in share:
+                    for v in tri:
+                        if v not in index:
+                            index[v] = len(mesh.verts)
+                            mesh.verts.append(tuple(map(float, verts[v])))
+                            mesh.uvs.append(tuple(map(float, uvs[v])))
+                    mesh.faces.append(tuple(index[v] for v in tri))
         # what a walker meets: the box round everything at body height, not the rotor disc or an aerial
-        body = every - shift
         low = body[(body[:, 1] > 0.2) & (body[:, 1] < 1.8)]
         p.block(low[:, 0].min(), low[:, 2].min(), low[:, 0].max(), low[:, 2].max(), 0,
-                min(hi[1] - lo[1], 2.6))
+                min(np.ptp(body[:, 1]), 2.6))
         return p
     build.__name__ = model
     return build

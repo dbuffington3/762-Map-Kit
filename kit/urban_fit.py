@@ -353,7 +353,7 @@ def roof_link(rng, length=2.0, width=1.6, high=3.0, rails=False, solid=False):
     `solid` gives it closed sides chest high to a crouching man, in place of the bars: cover all the way over."""
     p = Piece()
     h = width / 2
-    _trim(p, -h, -length / 2 + 0.6, h, length / 2 - 0.6, high - (0.14 if rails else 0.0), high + 0.005,
+    _trim(p, -h, -length / 2 + 0.6, h, length / 2 - 0.6, high - (0.14 if rails else 0.05), high + 0.005,
           T('concrete_stained'), bottom=True)
     if rails and solid:
         end = length / 2 - 0.6
@@ -369,6 +369,15 @@ def roof_link(rng, length=2.0, width=1.6, high=3.0, rails=False, solid=False):
         for z in (-length / 4, length / 4):
             for x in (-h + 0.02, h - 0.18):
                 _trim(p, x, z - 0.08, x + 0.16, z + 0.08, 0, high - 0.14, T('wood_dark'), solid=True)
+    p.decks.append(((0.0, high + 0.01, -length / 2), (0.0, high + 0.01, length / 2), width))
+    return p
+
+
+def roof_perch(rng, length=4.0, width=1.2, high=3.0):
+    """Walking points along z on a roof nobody can climb to: a place to stand someone.  Nothing is drawn; the roof
+    is already there.  The layout must also list it under "perches", or the build leaves the points out."""
+    p = Piece()
+    p.hollow = True                                     # nothing here takes up ground
     p.decks.append(((0.0, high + 0.01, -length / 2), (0.0, high + 0.01, length / 2), width))
     return p
 
@@ -412,7 +421,7 @@ def fit_crate(rng, w=4.0, d=3.0, high=2.4, texture='corrugated_rust'):
     return p
 
 
-FIT = {f.__name__: f for f in (fit_hall, fit_church, fit_tower, arcade, roof_stair, roof_link,
+FIT = {f.__name__: f for f in (fit_hall, fit_church, fit_tower, arcade, roof_stair, roof_link, roof_perch,
                              cafe_table, fit_bus, fit_booth, fit_crate)}
 assets.ASSETS.update(FIT)
 assets.CATALOGUE['urban, fitted'] = list(FIT.values())

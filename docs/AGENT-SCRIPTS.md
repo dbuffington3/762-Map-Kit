@@ -58,6 +58,18 @@ frame. Besides `event_id("T1") + seconds`, a condition can be a named event, suc
 `"Killed finally " + who.ININame`, `"Sector loading finished " + sector.Name` or `who.ININame + " reached " + place`.
 **[shipped]** How `T1` behaves under time compression is **[unknown]**.
 
+### Adding to a script that has saves
+
+A save holds no script code, but it does hold **step numbers**: each object's methods and each pending event. Steps
+are numbered in the order they are written, so a step inserted in the middle makes an old save call the wrong one.
+
+- `module.add_late(name, lines, obj=None, method=None)` writes the step after all the steps written in the normal
+  way, and returns the `call Phrase[n]();` line to put in an existing step. Because the call is by number, it also
+  works on a save whose object has no such method. With `obj` and `method`, New Game also adds it as a method.
+- `kit/population.py` writes its reinforcement steps after every `add_late` step, and a map marked `"late": true` has
+  its roaming steps written before them. So **a new `add_late` step or late map still renumbers reinforcements** (and a
+  late map renumbers `add_late` steps too): start a new game if a save may hold one of those events or methods.
+
 ## Windows, speakers and pictures
 
 **A conversation with someone who is not on the map** (a phone or radio call): declare them with
@@ -77,6 +89,10 @@ frame. Besides `event_id("T1") + seconds`, a condition can be a named event, suc
 ignored until the window is up, so have the player answer once before it. **[shipped]**
 
 ## Popups, messages and the journal
+
+**Journal kinds:** `PrintToJournalExact(1, title, text)` adds to a job that is open; kind `2` files the whole title under
+Completed. Write everything with kind 1 until the job is over: one kind-2 line at accept time and the job never shows
+under Current. **[game]**
 
 | Helper | Shows | Tag |
 |---|---|---|
@@ -147,6 +163,9 @@ not tried in the game.**
   "keeper_place": ..., "ask": ..., "yes": ..., "no": ...}}` and the keeper in `game.npcs`. A town with a way in has
   `"game": {"safehouse_doors": {"<door id>": "<place outside it>"}}`, and its story adds the lines
   `safehouse.enter(module, "<door id>")` to a reply. The keeper sends the squad back to the door it used.
+- **Reading a reply:** every reading of `wait_choice` waits for a pick of its own. After the `answer` lines use
+  one `switch (wait_choice) { when (n) {...} };` (`storylib.when`). Writing `wait_choice;` and then testing
+  `wait_choice` again waits twice: the player's pick seems to do nothing.
 - **Moving the squad:** `PLAYER.SetSector(town, place)` then `call Phrase[1286](ObjectRef[21] = town);`, from a
   timed event so that the conversation window has closed first. The game's own quests do the same.
 - **Shop:** `"shop"` and `"sellers"` under `"safehouse"` give the keeper and other named people a trade screen. The
@@ -158,6 +177,32 @@ not tried in the game.**
     to `floor_price`. How many of a borrowed item appear is left to the game.
   - **Order desk:** `"orders"` maps a supplier's name to patterns of item names. Those lines stay at a count of
     zero until the story adds `safehouse.meet(module, "<supplier>")`, and cost `"markup"` times more.
+
+## Test jumps
+
+`kit/testjumps.py` adds "[TEST]" replies that send the squad straight to the next map in a quest chain.  One switch,
+the environment variable `MAPKIT_TEST_JUMPS` (1 on, 0 or unset off), and a layout table `game.test_jumps`; the
+module's docstring gives the format.  Start a New Game after switching.  A jump with `"every": <place>` instead of
+`"map"` offers a menu of all the battle maps, eight names to a page.
+
+**The map menu item.**  With the switch on, the player also holds "[TEST] Map menu" in the quest pocket.  Right-click
+it and choose "[TEST] Jump to a map": every battle map (eight names to a page), the safehouse (the first door of
+`safehouse_doors`), "open the way to the world map" (the exits are unlocked; leave the map the usual way) and "Never
+mind".  It saves starting a New Game for each map.  Both tools must run with `MAPKIT_TEST_JUMPS=1`:
+`questitems.py --install` adds the item to the game, and `quest.py` adds the menu and hands the item over a few seconds
+into a New Game.  With the switch off, neither adds it; run both again, then start a New Game.  A save made with the
+switch on still holds the item, so do not carry it over to an install without it **[unknown]**.  The item is built like
+the dog tag: a `KEYITEMS` entry with a `UseString` line, and a repeating timer on `"USE Item"` whose step checks
+`StringFlag[1:EventStrParm1]` for the item's id.  The dog tag's half is the game's own **[shipped]**; ours compiles but
+has not been tried in game **[unknown]**.
+
+For a trace of every script step in the log, set `<debug_mode enabled="1" />` in the game's `settings.xml`.
+
+## Quest items
+
+`python kit/questitems.py items.json --install` adds items of your own that go to the quest pocket, beside the dog
+tag.  It writes a small mod, `Mods/mapkit-items`, loaded last.  Run it again after changing the mod list or saving in
+an item editor.
 
 ## Lua
 
@@ -192,3 +237,9 @@ if not ok and WriteToLog ~= nil then WriteToLog('mymod: ' .. tostring(err)) end
 ```
 
 More in [AGENTS.md](../AGENTS.md), "Lua and registering maps".
+
+## Old saves and step numbers
+
+A save remembers each object method by the number of its step. `quest.py` records the numbers it installed in
+`<game>/mapkit_phrases.json` and reuses them: new steps go at the end, and a removed step leaves an empty one.
+Deleting that file lets numbers move, which breaks existing saves. Object numbers are not held this way.

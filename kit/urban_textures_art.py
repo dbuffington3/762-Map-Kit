@@ -39,7 +39,7 @@ except ImportError:
     pass
 
 CELLS = {
-    'signs': (2, 8, 3.2, 0.8), 'posters': (4, 2, 0.7, 1.4),
+    'signs': (4, 32, 3.2, 0.8), 'posters': (4, 2, 0.7, 1.4),
     'graffiti': (2, 4, 3.0, 1.5), 'wall_ads': (2, 4, 3.0, 1.5), 'bills': (2, 2, 2.0, 2.0),
     'patches': (2, 2, 2.0, 2.0), 'grime': (2, 2, 3.0, 3.0), 'ground_stains': (2, 2, 2.5, 2.5),
 }
@@ -51,6 +51,12 @@ def cell_uv(key, n):
     n %= cols * rows
     col, row = n % cols, n // cols
     return col / cols, row / rows, (col + 1) / cols, (row + 1) / rows
+
+
+# the sheet holds 128: the first sixteen are the ones above, the rest are drawn from the pool of invented businesses
+import urban_sign_names
+SIGNS = list(SIGNS[:16])
+SIGNS += urban_sign_names.extras(SIGNS, 128 - len(SIGNS))
 
 
 def sign_uv(name):
@@ -74,11 +80,17 @@ def reset_signs():
 def map_sign(piece, name):
     """The sign `piece` should show when it asks for `name`: that one if no other piece of the map has it yet,
     else the one used least.  The same piece asking twice (front and side) gets the same answer."""
+    try:
+        from urban_names import RESERVED      # a story's own names: never swapped, never handed to another house
+    except ImportError:
+        RESERVED = ()
+    if name in RESERVED:
+        return name
     memo = piece.__dict__.setdefault('signs_given', {})
     if name not in memo:
         given = name
         if _used.get(name) and name not in [SIGNS[i] for i in _KEPT]:
-            pool = [s for i, s in enumerate(SIGNS) if i not in _OWN]
+            pool = [s for i, s in enumerate(SIGNS) if i not in _OWN and s not in RESERVED]
             least = min(_used.get(s, 0) for s in pool)
             free = [s for s in pool if _used.get(s, 0) == least]
             given = free[sum(_used.values()) * 7 % len(free)]
@@ -362,7 +374,7 @@ def _weathered(img, k):
 
 
 def signs():
-    """2048 x 2048, sixteen signs of 1024 x 256 (3.2 x 0.8 m).  Not for tiling: use sign_uv(name).
+    """2048 x 4096, 128 signs of 512 x 128 (3.2 x 0.8 m).  Not for tiling: use sign_uv(name).
     Drawn by urban_signs (real typefaces) when Pillow and kit/fonts are there, else by the plain painter above."""
     try:
         import urban_signs
@@ -372,15 +384,29 @@ def signs():
     sw, sh = (urban_signs.W, urban_signs.H) if fancy else (W, H)
     if fancy:
         sw, sh = sw // 2, sh // 2                  # 512 x 128 in the game: 160 pixels a metre, and a quarter the memory
-    img = _solid((120, 110, 96), 2 * sw, 8 * sh)
+    cols, rows = CELLS['signs'][:2]
+    img = _solid((120, 110, 96), cols * sw, rows * sh)
     names = SIGNS[:16]
     if fancy and VARY:
-        import urban_sign_names
-        names = urban_sign_names.for_map(names, VARY)
+        names = urban_sign_names.for_map(names, VARY, SIGNS[16:])
+    names = names + [n for n in SIGNS[16:]]
+    trades = {}                                       # how many of each trade are painted so far
     for k, name in enumerate(names):
-        row, col = k // 2, k % 2
-        one = (_weathered(np.asarray(urban_signs.picture(name, k).resize((sw, sh), 1), float), k) if fancy
-               else _sign_picture(name, k))
+        row, col = k // cols, k % cols
+        trade = next((w for w in name.split() if w in _TRADES or (fancy and w in urban_signs.TRADES)), name)
+        nth = trades[trade] = trades.get(trade, -1) + 1
+        # the trade's printed design first, then by turns a hand-painted board and the design in other colours
+        if fancy and (nth % 2 == 0 or trade not in _TRADES):
+            one = urban_signs.picture(name, k).resize((sw, sh), 1)
+            if nth:
+                one = urban_signs.recoloured(one, nth // 2)
+            one = _weathered(np.asarray(one, float), k)
+        else:
+            one = _sign_picture(name, k)
+            if one.shape[:2] != (sh, sw):
+                one = one[:sh, :sw]
+            if fancy:                                 # worn and dirtied like the printed ones
+                one = _weathered(one, k)
         img[row * sh:(row + 1) * sh, col * sw:(col + 1) * sw] = one
     return _tga(img)
 

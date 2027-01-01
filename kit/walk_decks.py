@@ -116,6 +116,16 @@ class Graph:
                 return False
         return True
 
+    def keep(self, kept):
+        """Throw away every point not in kept and renumber the rest, in the same order."""
+        order = sorted(kept)
+        new = {old: k for k, old in enumerate(order)}
+        for name in ('pos', 'normals', 'number', 'flags', 'deck'):
+            setattr(self, name, [getattr(self, name)[k] for k in order])
+        self.links = [{new[j]: flag for j, flag in self.links[k].items() if j in new} for k in order]
+        self.ladders = [(new[a], new[b]) for a, b in self.ladders if a in new and b in new]
+        self.ground_count = sum(k < self.ground_count for k in order)
+
     def reachable(self, start):
         seen, todo = {start}, [start]
         while todo:

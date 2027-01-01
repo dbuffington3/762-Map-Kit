@@ -179,6 +179,13 @@ def main(src, density=4.0):
                 raise SystemExit('light map: %d surfaces are too many for %d pages; use fewer trees, plants or props'
                                  % (len(charts), limit))
             limit, density = MOST_PAGES, wanted     # very busy maps only: more pages
+    if limit == MAX_PAGES and density < 2.0:        # the estimate missed the padding: shadows would be smears
+        limit, density = MOST_PAGES, wanted
+        while True:
+            sizes, scales, places, count = layout(charts, density)
+            if count <= limit:
+                break
+            density *= 0.9
     lines, order = [], {}
     index, position, normal = [], [], []
     taken = np.zeros((count, PAGE, PAGE), np.uint8)          # 2 = a texel centre inside, 1 = padding only

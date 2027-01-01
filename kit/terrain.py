@@ -41,6 +41,11 @@ class Noise:
         return (a + (b - a) * fx) * (1 - fz) + (c + (d - c) * fx) * fz - 0.5
 
 
+PAVEMENT = 2.5          # flat ground kept beside a carriageway on a height field
+BANK = 2.0              # how far a street's edge takes to meet the ground beside it
+STEEPEST = 4.0          # metres of bank to each metre of height
+
+
 class Terrain:
     step = 2.0                                            # spacing of the drawn ground inside the square
 
@@ -52,14 +57,19 @@ class Terrain:
         self.relief = list(relief)
         self.rough = rough                               # 0 = dead flat open ground, for paving
         self.roads = [r for r in roads if r.get('flat')]   # levelled across, so they read as made roads
+        self.streets = [r for r in roads if r.get('width', 0) >= 3.0 and r.get('level', True)]    # levelled across on a height field
+        # "level": false marks paving that is not a street (a square, an apron): the ground under it is left alone
         self.noise = Noise(seed)
         self.pads = []                                   # (x0, z0, x1, z1, height) flattened under buildings
         self.corners = {}                                # drawn-ground heights already worked out (use_drawn)
 
     def natural(self, x, z):
         h = self._open(x, z)
-        for r in self.roads:
-            h = self._level_road(r, x, z, h)
+        if any('field' in p for p in self.plateaus):
+            h = self._level_street(x, z, h)
+        else:
+            for r in self.roads:
+                h = self._level_road(r, x, z, h)
         for c in self.channels:
             h = self._channel(c, x, z, h)
             for ramp in c.get('ramps', []):
@@ -76,6 +86,39 @@ class Terrain:
         for p in self.plateaus:
             h += self._plateau(p, x, z)
         return h
+
+    def _level_street(self, x, z, h):
+        """On a height field a street is flat across, pavements included, and climbs only along its length.
+        The narrow painted strips (pavements, kerbs) do not level anything of their own: each pulling the ground
+        to its own height tilted the carriageway between them.  Where streets meet, their heights are blended."""
+        for p in self.plateaus:                          # a stair keeps the field's slope (stairs_fit.py)
+            for sx, sz, ux, uz, length, wide in p.get('stairs', ()):
+                s, t = (x - sx) * ux + (z - sz) * uz, (x - sx) * uz - (z - sz) * ux
+                if -0.5 <= s <= length + 0.5 and abs(t) <= wide:
+                    return h
+        total = heaviest = height = 0.0
+        for road in self.streets:
+            best = None
+            for (ax, az), (bx, bz) in zip(road['points'], road['points'][1:]):
+                d, t = _along((x, z), (ax, az), (bx, bz))
+                if best is None or d < best[0]:
+                    t = max(0.0, min(1.0, t))
+                    best = d, ax + (bx - ax) * t, az + (bz - az) * t
+            d, cx, cz = best
+            edge = road['width'] / 2 + PAVEMENT
+            if d >= edge + STEEPEST * 2.2:
+                continue
+            level = self._open(cx, cz)
+            bank = max(BANK, STEEPEST * abs(level - h))              # gentle enough to walk up
+            w = _smooth((edge + bank - d) / bank)
+            if w:
+                w *= 1.0 - _smooth((abs(level - h) - 1.6) / 0.6)      # a wall, a quay or a stair: left as it is
+            if w:
+                share = w ** 4                       # the street being stood on outweighs one that is only near
+                total += share
+                height += share * level
+                heaviest = max(heaviest, w)
+        return h + (height / total - h) * heaviest if total else h
 
     def _level_road(self, road, x, z, h):
         best = None

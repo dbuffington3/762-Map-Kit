@@ -23,26 +23,49 @@ SCRIPTS = os.path.join(HERE, '..', 'scripts')
 
 
 @contextlib.contextmanager
-def game_lock(game):
+def game_lock(game, wait=True):
     """One builder at a time may run the game's level compiler or write into the game; builds can run side by side
-    up to that point.  The lock goes away by itself if its holder dies."""
+    up to that point.  The lock goes away by itself if its holder dies.  Gives False if wait is False and busy."""
     key = hashlib.md5(os.path.normcase(os.path.abspath(game)).encode()).hexdigest()[:8]
     with open(os.path.join(tempfile.gettempdir(), 'mapkit_%s.lock' % key), 'a+b') as f:
+        held = os.name != 'nt'
         if os.name == 'nt':
             import msvcrt
-            while True:
+            while not held:
                 try:
                     f.seek(0)
                     msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-                    break
+                    held = True
                 except OSError:
+                    if not wait:
+                        break
                     time.sleep(1)
         try:
-            yield
+            yield held
         finally:
-            if os.name == 'nt':
+            if os.name == 'nt' and held:
                 f.seek(0)
                 msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+@contextlib.contextmanager
+def compiler(game):
+    """A folder whose level compiler is free.  MAPKIT_COMPILERS names a folder of spare game copies (one
+    sub-folder each, the exe renamed mkc<n>.exe), which compile side by side and do not need the game closed;
+    without it, the game itself, one map at a time."""
+    copies = os.environ.get('MAPKIT_COMPILERS')
+    folders = sorted(glob.glob(os.path.join(glob.escape(copies), '*', 'mkc*.exe'))) if copies else []
+    if not folders:
+        with game_lock(game):
+            yield game
+        return
+    while True:
+        for exe in folders:
+            with game_lock(os.path.dirname(exe), wait=False) as held:
+                if held:
+                    yield os.path.dirname(exe)
+                    return
+        time.sleep(1)
 
 
 def run(command, show=None):
@@ -285,8 +308,8 @@ def main():
         print('saved meshes\\%s.glb' % name)
     print('light map layout');    run([sys.executable, os.path.join(HERE, 'lightmap.py'), src])
     print('compile')
-    with game_lock(args.game):
-        run(['pwsh', '-NoProfile', '-File', os.path.join(SCRIPTS, 'compile_level.ps1'), '-Game', args.game,
+    with compiler(args.game) as folder:
+        run(['pwsh', '-NoProfile', '-File', os.path.join(SCRIPTS, 'compile_level.ps1'), '-Game', folder,
              '-Source', src, '-Out', out, '-TimeoutSeconds', '5400'], show=['rror'])     # large maps are slow
     print('bake')
     run([blender(), '--background', '--factory-startup', '--python', os.path.join(HERE, 'bake.py'), '--', src, out],

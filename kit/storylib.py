@@ -26,7 +26,7 @@ MERC_EVENTS = ['ContractStarted', 'ContractFinished', 'WarnAboutContractHour', '
 # --- script text -----------------------------------------------------------------------------------------------
 
 def spoken(text, width=80):
-    """A speech cut at sentence ends into short lines: the chat window puts each say on a line of its own."""
+    """A speech cut at sentence ends into short pieces.  The chat window runs one say straight into the next."""
     lines = []
     for sentence in re.split(r'(?<=[.!?]) +', text):
         if lines and len(lines[-1]) + len(sentence) < width:
@@ -38,7 +38,8 @@ def spoken(text, width=80):
 
 def say(text):
     """The character being talked to says this."""
-    return '\n    '.join('say(%s);' % q(line) for line in spoken(text))
+    lines = spoken(text)
+    return '\n    '.join('say(%s);' % q(line + (' ' if k < len(lines) - 1 else '')) for k, line in enumerate(lines))
 
 
 def answer(text, value=-3):

@@ -124,3 +124,10 @@ A top-level `reference` list of actors adds a row of the game's own people to th
 Limits: portraits are those of the head's own character, so they show its old clothes. Elbow patches and knee
 pads of the long-sleeved body share pixels, so they are one colour. Military helmets are the game's items and are
 not repainted.
+
+## Named people
+
+`kit/characters_cast.py` gives each person in a list their own clothes and face (age, hair, beard, skin tone, lips):
+`python kit/characters_cast.py make --cast my_cast.json`, then `python kit/characters.py install --out <folder>`.
+The model is `mkc_p_<id>`; name it as an npc's `"actor"`. The file format is in the script's docstring. What it
+makes holds game art: keep it out of any repository.

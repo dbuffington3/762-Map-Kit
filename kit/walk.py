@@ -90,7 +90,8 @@ def grid(world, half, footprints, doors, tris, spacing=1):
         """Is nothing solid in the 2 x 2 m square at (i, j)?"""
         return not any(world.blocked((i + u, j + v), (i + u, j + v), 0.45)
                        or (world.sheer and world.cliff(i + u, j + v))
-                       for u in (0.5, 1.5) for v in (0.5, 1.5))
+                       # the middle too, where the one point will stand: a post there is clear of all four
+                       for u, v in ((0.5, 0.5), (0.5, 1.5), (1.5, 0.5), (1.5, 1.5), (1.0, 1.0)))
 
     wide = []
     for i in range(-span, span, spacing):
@@ -186,7 +187,7 @@ def door_links(positions, links, doors, margin=0.19):
                         found.add((number, 0))
                     # the open leaf stands along the jamb: by the hinge it would catch every walk through
                     root = (hinge[0] + (swung[0] - hinge[0]) * 0.35, hinge[1] + (swung[1] - hinge[1]) * 0.35)
-                    if _gap((x, z), (u, w), root, swung) < 0.12:
+                    if math.dist(shut, swung) > 0.01 and _gap((x, z), (u, w), root, swung) < 0.12:  # rolled up: clear
                         found.add((number, 1))
             if found:
                 out[k, n] = sorted(found)
@@ -241,6 +242,25 @@ def wall_links(positions, links, tris, longest=8.0):
             if k < n and math.dist(positions[k], positions[n]) > longest and crosses(positions[k], positions[n]):
                 out |= {(k, n), (n, k)}
     return out
+
+
+def walled_in(positions, links, faces, floor, start, most=3):
+    """Little pockets of ground points (most, or fewer) that can only be got to through an upright face: turn points
+    that fell on the far side of a wall or a rock face.  faces: without the doors, whose links are meant to cross
+    them."""
+    through = wall_links(positions, links, faces, 0.0)
+    clean = [[n for n in links[k] if (k, n) not in through] for k in range(len(links))]
+    main = reachable(clean, start)
+    out, done = set(), set()
+    for k in range(floor):
+        if k not in main and k not in done:
+            part = reachable(clean, k)
+            done |= part
+            if len(part) <= most and max(part) < floor:
+                out |= part
+    before = reachable(links, start)
+    kept = [[n for n in links[k] if n not in out] for k in range(len(links))]
+    return out if before - out <= reachable(kept, start) else set()
 
 
 def shorten_at_doors(positions, links, doors, start, longest=8.0, also=()):

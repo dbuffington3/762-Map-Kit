@@ -23,6 +23,16 @@ From the repo root:
 python -c "import sys,json,os; sys.path.insert(0,'kit'); import quest; p=r'examples\story-town\ex_town.json'; l=json.load(open(p)); l['_folder']=os.path.abspath(os.path.dirname(p)); print(len(quest.character_files(r'<game>', l)))"
 ```
 
+**Cut-off walking points.** When the build reports points that cannot be reached, set `MAPKIT_WALK_ONLY` and build
+again. It stops after the walking grid, before the slow parts, and writes `lost.json` (the cut-off points and the
+buildings that cannot be entered) and `links.json` (cut-off entries and exits, links left through walls or the
+ground) into `<scratch>`. The run ending in `walk only: lost.json written` is expected. Clear the variable afterwards,
+or every build stops there.
+
+```powershell
+$env:MAPKIT_WALK_ONLY = '1'; python kit/build.py <layout> <scratch>; Remove-Item Env:MAPKIT_WALK_ONLY
+```
+
 A line from `build.py` saying a fighter place or patrol node was "moved" means the layout's point was blocked: look
 at why.
 

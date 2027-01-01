@@ -61,6 +61,7 @@ class Piece:
         self.footprint = None               # (x0, z0, x1, z1) of the floor, buildings only
         self.decks = []                     # raised walking surfaces: (centre line start, end) as (x, y, z), width
         self.hollow = False                 # a building so large that loose things are scattered inside it
+        self.post = False                   # a street lamp post: its lamp head shines down in a cone
 
     def mesh(self, texture, level=1, kind='solid'):
         return self.meshes.setdefault((texture, level, kind), Mesh())
@@ -125,6 +126,7 @@ class Piece:
         """A copy standing at (x, y, z), turned by yaw (radians)."""
         out = Piece(self.building)
         out.hollow = self.hollow
+        out.post = self.post
         move = lambda p: (turn(p[0], p[2], yaw)[0] + x, p[1] + y, turn(p[0], p[2], yaw)[1] + z)
         for key, mesh in self.meshes.items():
             m = out.mesh(*key)

@@ -387,7 +387,7 @@ def garden_border(rng, w=10.0, d=8.0, gap=2.4, flowers=True):
 # =============================================================================================== monuments
 def _lantern(p, x, y, z):
     lathe(p, T('iron'), [(.05, y), (.13, y + .08)], x, z, 6, cap=False)
-    lathe(p, T('paint_white'), [(.13, y + .08), (.19, y + .42)], x, z, 6, cap=False)
+    lathe(p, T('lamp_lit'), [(.13, y + .08), (.19, y + .42)], x, z, 6, cap=False, kind='glow')
     lathe(p, T('iron'), [(.25, y + .42), (.08, y + .56), (.04, y + .66), (0.0, y + .72)], x, z, 6)
 
 

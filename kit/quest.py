@@ -15,6 +15,7 @@ import sys
 import zipfile
 
 import battlelist
+import inventory
 from make_map import Installed, rename_battle_files, sector_stem
 
 NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_]*$')
@@ -66,6 +67,17 @@ class Module:
         self.rooms, self.top, self.initial = [], [], []
         self.start = None                   # lines that take over New Game, if a layout asks
         self.towns, self.safehouse = {}, None
+        self.late = []                      # writers run after every other one, see add_late
+        self.fixed, self.used = {}, {}      # step name -> number: as installed before, and as built now
+
+    def keep_numbers(self, numbers):
+        """Give each step the number it had in the last install: a save remembers methods by step number."""
+        if numbers and min(numbers.values()) < self.next['phrase']:
+            print('WARNING: the quest script under the kit has grown; step numbers change and old saves break')
+            return
+        self.fixed = dict(numbers)
+        if numbers:
+            self.next['phrase'] = 1 + max(numbers.values())
 
     def take(self, kind):
         if kind in self.next:
@@ -78,14 +90,34 @@ class Module:
         self.event += 4
         return self.event
 
-    def phrase(self, name, lines, flag=None):
+    def phrase(self, name, lines, flag=None, ints=0, objs=0):
         """A new step.  flag: the slot that receives the method's one argument."""
-        number = self.take('phrase')
+        key, k = name, 1
+        while key in self.used:
+            k += 1
+            key = '%s#%d' % (name, k)
+        number = self.fixed[key] if key in self.fixed else self.take('phrase')
+        self.used[key] = number
         body = ['    ' + LOG % name] + ['    ' + line for line in lines]
         if flag is not None:
             body += ['', '    internal {', '        Flag^[%d];' % flag, '    }']
-        self.top.append('phrase %d "%s" [locals: ints=0, strs=0, objs=0] {\n%s\n}\n' % (number, name, '\n'.join(body)))
+        self.top.append('phrase %d "%s" [locals: ints=%d, strs=0, objs=%d] {\n%s\n}\n' % (number, name, ints, objs, '\n'.join(body)))
         return 'Phrase^[%d:%s]' % (number, name)
+
+    def add_late(self, name, lines, obj=None, method=None):
+        """A step numbered after every other one.  A save keeps each object's methods as step numbers, so a step added
+        to an old script must not come before any that existed.  Returns the line that calls it: by number, so that it
+        also works on a save whose object has no such method."""
+        mark = 'LATE<%s>' % name
+
+        def write():
+            found = self.phrase(name, lines)
+            if obj:
+                self.initial.append('%s.add_method("%s", %s);' % (obj, method, found))
+            ref = found.split(':')[0] + ']'
+            self.top[:] = [t.replace(mark, ref) for t in self.top]
+        self.late.append(write)
+        return 'call %s();' % mark
 
     def new_game(self, text):
         """Put our lines where the game's "Start game" step is.  Hard Life already replaces the base game's step
@@ -101,6 +133,15 @@ class Module:
         return text
 
     def result(self):
+        for write in self.late:
+            write()
+        for key, number in self.fixed.items():          # a step that is gone leaves an empty one, so no number moves
+            if key not in self.used:
+                self.used[key] = number
+                self.top.append('phrase %d "%s" [locals: ints=0, strs=0, objs=0] {\n}\n' % (number, key.split('#')[0]))
+        slots = [i for i, x in enumerate(self.top) if x.startswith('phrase ')]
+        for i, x in zip(slots, sorted((self.top[i] for i in slots), key=lambda x: int(x.split(None, 2)[1]))):
+            self.top[i] = x
         text = self.text if self.start is None else self.new_game(self.text)
         counts = ', '.join('%s=%d' % kv for kv in self.count.items())
         text = re.sub(r'^counts: .*;', 'counts: %s;' % counts, text, count=1, flags=re.M)
@@ -185,6 +226,8 @@ def character_files(game_dir, layout):
     """The character files the script's people and squads are read from."""
     game = layout['game']
     files = {'Data/ActorsINI/%s.ini' % n['id']: actor_ini(game_dir, n) for n in game.get('npcs', [])}
+    if game.get('npcs'):
+        files['Data/InventoryINI/MkUnarmed.inv'] = inventory.Stock(game_dir).build({})
     squads = [group_name(quest, k) for quest in game.get('quests', []) for k in range(len(enemy_groups(quest)))]
     squads += [name for name, _, _ in visit_squads(layout)]
     if squads:
@@ -423,7 +466,9 @@ def actor_ini(game_dir, npc):
     with zipfile.ZipFile(os.path.join(game_dir, 'Data', 'HardLife.zip')) as z:
         names = {n.upper(): n for n in z.namelist()}
         text = z.read(names[template]).decode('cp1251')
-    for field, value in (('Name', q(npc['name'])), ('Room', q(npc['id'] + 'Room'))):
+    # Default_Hint_Name is what the player sees before meeting them: the template's is in its own language
+    for field, value in (('Name', q(npc['name'])), ('Default_Hint_Name', q(npc['name'])),
+                         ('Room', q(npc['id'] + 'Room'))):
         text, done = re.subn(r'(?m)^(%s\s+)"[^"]*"' % field, lambda m: m[1] + value, text, count=1)
         if not done:
             raise SystemExit('%s has no %s line' % (template, field))
@@ -433,6 +478,8 @@ def actor_ini(game_dir, npc):
         if not done:
             raise SystemExit('%s has no Actor line' % template)
         text = re.sub(r'(?m)^OR\b.*\r?\n?', '', text)
+    # nothing in their hands: the templates' own inventories hand out sticks and knives
+    text = re.sub(r'(?m)^(FromFile\s+)"[^"]*"', lambda m: m[1] + q('MkUnarmed.inv'), text, count=1)
     return text.encode('cp1251')
 
 
@@ -505,10 +552,16 @@ def main():
     import safehouse
     module = Module(text, base_text)
     module.game_dir = args.game
+    numbers = os.path.join(args.game, 'mapkit_phrases.json')
+    if os.path.exists(numbers):
+        with open(numbers, encoding='utf-8') as f:
+            module.keep_numbers(json.load(f))
     safehouse.reserve(module, layouts)
     for layout in layouts:
         add_game(module, layout)
     safehouse.add(module, layouts)
+    import testjumps
+    testjumps.add(module, layouts)
     patched = module.result()
     out = qkfix.compile_module('HardLife', patched, os.path.join(work, 'patched'))
     header = qkfix.header_count_offset(mod)
@@ -541,6 +594,8 @@ def main():
             print('the list of ambush maps was left as it was: %s' % e)
         with open(record, 'w', encoding='utf-8') as f:
             json.dump(names, f)
+        with open(numbers, 'w', encoding='utf-8') as f:
+            json.dump(module.used, f, indent=1)
         print('installed %d maps. Start a NEW GAME to get them.' % len(names))
 
 

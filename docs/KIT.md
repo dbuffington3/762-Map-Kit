@@ -88,7 +88,7 @@ A battle place or patrol node that is blocked or unreachable is moved to open gr
 | `relief` | `[[width, height]]`: layers of rolling ground |
 | `rough` | scales small unevenness (1). Use 0 for paved places: every uneven triangle costs light-map space |
 | `peak` | height of the boundary hills (46) |
-| `roads[]` | `points`, `width` (3); `flat: true` levels the ground across it; `surface` lays a strip of that texture along it |
+| `roads[]` | `points`, `width` (3); `flat: true` levels the ground across it; `surface` lays a strip of that texture along it. On a height field, every road 3 m or wider is levelled across by itself; `"level": false` says it is paving, not a street (a square, an apron), and leaves the ground alone |
 | `channels[]` | `points`, `width` (6), `bank` (2), `depth` (2.5): a ravine or dry bed |
 | `channels[].bridges` | `{from, to, width (10), edge (2)}`: leave the ground whole there (a causeway) |
 | `channels[].ramps` | `{points: [rim, ..., floor], width (4)}`: a way down |

@@ -109,10 +109,45 @@ walking surfaces.
 | `fountain` | `radius=1.8` |
 | `bus_shelter`, `monument`, `burnt_car`, `rubbish` | none |
 
+## The edge of a town map
+
+A town map that just stops shows a black void as soon as the camera is raised.  Rows of dummy houses outside the
+walking square hide it badly and cost polygons.  Instead:
+
+    python kit/walled_edge.py layouts/<map>.json
+
+It removes the `city_block` pieces outside the square and puts in their place a 5 m `compound_wall` with a few shop
+boards, a flat cut-out picture of the city every 45 m (`city_backdrop`) and painted rooftops on the ground out to
+600 m (`city_ground`).  `"backdrop": true` in the layout then cuts the ground beyond the edge to a few metres.
+
+**Coasts.**  Where water runs along 40 m or more of an edge there is no wall and no picture: flat water
+(`city_sea`) goes on to the horizon.  Two things go wrong without care, both handled by the script: the outermost
+row of the height field is often still land and stands in the water as a thin ridge, and the water pieces do not
+reach round the corners, which leaves small holes.  Rivers and canals that only cross the edge are walled.
+
+Look at a map from above before building it (`kit/tier_preview.py`), and after building read the log: every
+building enterable and nearly all walking points reachable.
+
+**Ground textures of your own** (a `MAKERS` entry in `kit/textures.py`, such as `ground_mk_lawn`) can be named in
+`textures`, `blend_textures` and `hill_textures`; the build copies them into the game.  The game's own mown grass,
+`ground_grass_j13`, is very bright.
+
+**Other layout tools** for the edges and walls. Each rewrites the layout, so keep a copy.
+
+| Command | Does |
+|---|---|
+| `python kit/one_ring.py <layout>` | takes out the thin row lining the inside of the walking square and widens the square to the scenery fronts; run once |
+| `python kit/urban_border.py <layout> north,south` | replaces the scenery beyond those sides with one solid row of cheap blocks; not for a side that ends in water |
+| `python kit/urban_tags.py <layout> [--spots 24] [--seed 11]` | scatters graffiti over blank walls, replacing what was there |
+
+At build time `kit/tiers.py` also sets wall paint, wall tops and clutter by how well off a map is; a layout names its
+own with `"tier": "affluent"`, `"ordinary"`, `"poor"`, `"derelict"` or `"industrial"`, or `"none"` to be left as
+written.
+
 ## Fitted pieces
 
 `kit/urban_fit.py` pieces are built in map orientation (`w` east-west, `d` north-south, front north) for any
-footprint: `fit_hall`, `fit_church`, `fit_tower`, `arcade`, `roof_stair`, `roof_link`, `cafe_table`, `fit_booth`,
+footprint: `fit_hall`, `fit_church`, `fit_tower`, `arcade`, `roof_stair`, `roof_link`, `roof_perch` (with `"perches"`: a place to stand someone on a roof), `cafe_table`, `fit_booth`,
 with `fit_bus` and `fit_crate`. Their options are in [ASSETS-URBAN.md](ASSETS-URBAN.md).
 
 ## Textures
@@ -210,3 +245,20 @@ building across a change of level, a stair that joins nothing and ground nothing
 `urban_check.py --layout` has the last word on reachability; several town maps with cliffs or water still have
 unreachable points or corners without a turn point. A grid drawn every metre makes large maps slow to build.
 The look of cliffs, treads and water, and bullets and sight over water, are untested.
+
+## Roads stay clear
+
+`kit/road_rules.py` runs on every build: a parked car goes to the kerb and lines up with the road, anything else
+solid moves off the road or is left out, and wall pieces reaching into it are left out (the wall round the map stays).
+Barricades, sandbags and the like stay, as does any item with `"roadblock": true`; a layout with
+`"road_rules": false` is left alone.  `python kit/road_check.py layouts/<map>.json --all` lists what is still in a
+road (`--raw` for the layout as written).
+
+## Vehicles by place and owner
+
+`kit/vehicles.py` runs at every build. Outside army places (map types `outpost` and `official`) military lorries become
+`box_truck` delivery lorries and jeeps become civilian cars, one jeep being left for the town's guard. The military
+vehicles that remain are repainted in the owner's colour: the game's own texture, recoloured at build time, one copy per
+owner present on that map. Owners and colours come from `urban/world/population.json` (`factions.<key>.colour`,
+`maps.<name>.faction`); a layout can override with `"owner"` and `"military"`. Colour follows the owner at build time, not
+a change of control during a game.

@@ -572,7 +572,7 @@ def make(game, role, camos, data_dir, cache):
     actor = c.upper(game.archive(base))
     actor['ACTOR.ACT.DESCR'] = descr.encode('latin-1')
     azp.write(os.path.join(mon, name + '.azp'), list(actor.items()))
-    c.portraits(game, game.parts(role['head'])[1].upper(), name, data_dir)
+    c.portraits(game, role['head'].upper(), name, data_dir)      # filed by character, not by head part
     return dict(role, body_part=body_new, head_part=head_new)
 
 

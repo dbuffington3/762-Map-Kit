@@ -16,7 +16,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '..', 'scripts')]
 import assets
-import urban_prefabs                      # noqa: F401  (adds the town prefabs and textures)
+import lamps as lamp_posts
+import urban_prefabs                      #  (adds the town prefabs and textures)
 import gamemodels
 import images
 import meshfile
@@ -72,8 +73,12 @@ def place_all(layout, ground, rng):
             x0, z0, x1, z1 = local.place(x, 0, z, yaw).footprint
             ground.add_pad(x0, z0, x1, z1)
     placed = []
-    for local, x, z, yaw in wanted:
-        placed.append(local.place(x, ground.height(x, z), z, yaw))
+    for (local, x, z, yaw), item in zip(wanted, layout.get('place', [])):
+        piece = local.place(x, item['y'] if 'y' in item else ground.height(x, z), z, yaw)   # 'y' beyond the edge
+        options = item.get('options', {})           # people live here: a light switch by the door
+        piece.home = item['asset'] in ('house', 'fit_hall') and options.get('use', 'rooms') == 'rooms' \
+            and not options.get('sign')
+        placed.append(piece)
 
     for row in layout.get('rows', []):              # planted or stacked in lines: crops, fences, log piles
         (ax, az), (bx, bz) = row['from'], row['to']
@@ -132,7 +137,7 @@ def place_all(layout, ground, rng):
     return placed
 
 
-def road_surface(ground, road):
+def road_surface(ground, road, order=0):
     """A paved strip laid on the ground along a road ('surface': texture name)."""
     piece = assets.geom.Piece()
     mesh = piece.mesh(road['surface'], 1, 'road')
@@ -156,7 +161,8 @@ def road_surface(ground, road):
         for i in range(across + 1):
             s = -half + 2 * half * i / across
             x, z = (max(-edge, min(edge, c)) for c in (p[0] + nx * s, p[1] + nz * s))
-            row.append(((x, ground.height(x, z) + 0.06, z), (s / 4.0, way / 4.0)))
+            # each road a hair higher than the last: two strips at one height flicker where they cross
+            row.append(((x, ground.height(x, z) + 0.05 + 0.002 * (order % 20), z), (s / 4.0, way / 4.0)))
         if last:
             for i in range(across):
                 quad = [last[i], last[i + 1], row[i + 1], row[i]]
@@ -275,9 +281,11 @@ def records(placed, ground_meshes, forest):
                     add('EO%dHouse%d' % (4000 + number, k + 1) + ('_%d' % part if part else ''), square, texture,
                         words, (number, level))
             for k, (hinge, shut, swung, high, texture) in enumerate(piece.leaves):
+                rolls = math.dist(shut, swung) < 0.01       # a roll-up door: open, it is a roll under the lintel
+                opened = _slab_mesh(hinge, shut, high - 0.3, high, 0.3) if rolls else _slab_mesh(hinge, swung, 0.0, high)
                 out.append({'name': 'EO%dDoor%dSHARED' % (4000 + number, k), 'words': 'comp %d level 1' % number,
                             'group': (number, 1), 'far': False, 'leaf': False, 'texture': texture,
-                            'shape': _slab_mesh(hinge, shut, 0.0, high), 'open': _slab_mesh(hinge, swung, 0.0, high),
+                            'shape': _slab_mesh(hinge, shut, 0.0, high), 'open': opened,
                             'swing': (hinge, shut, swung, high)})
             for k, (a, b, sill, head, level) in enumerate(piece.panes):
                 out.append({'name': 'EO%dWindow%dSHARED' % (4000 + number, k),
@@ -292,10 +300,18 @@ def records(placed, ground_meshes, forest):
     for k, ((kind, texture, tile), mesh) in enumerate(merged.items()):
         if kind == 'leaf':
             add('EO%dLeaf%d' % (6000, k), mesh, texture, 'SELF_ILLUMINATION TREE ONEBIT', transparent=True)
+        elif kind == 'glow':                    # lamp glass: light-mapped, so bright only while its lamp is on
+            add('EO%dGlow%d' % (6700, k), mesh, texture)
+        elif kind == 'unseen':          # never drawn: it is there for sight and bullets only
+            for part, piece in enumerate(_split(mesh, 6000)):
+                add('EO%dUnseen%d' % (6800, k) + ('_%d' % part if part else ''), piece, texture)
+                out[-1]['unseen'] = True
         elif kind in ('decal', 'blend'):
             # paint and paper ('decal', hard-edged) and stains ('blend', soft): written as the shipped levels write
             # their wire fences and signs.  Transparent records are left out of the physics, so they stop nothing
-            add('EO%dDecal%d' % (6500, k), mesh, texture, 'ONEBIT' if kind == 'decal' else '', transparent=True)
+            for part, piece in enumerate(_split(mesh, 6000)):
+                add('EO%dDecal%d' % (6500, k) + ('_%d' % part if part else ''), piece, texture,
+                    'ONEBIT' if kind == 'decal' else '', transparent=True)
         else:
             # one object's light map must fit on one page, so a big heap of rocks is cut into several
             for part, piece in enumerate(_split(mesh, 6000)):
@@ -378,6 +394,29 @@ def _merge(merged, piece, big=False):
 def mesh_text(r):
     shape = r['shape']
     return gamemodels._mesh_text(r['name'], [move(p) for p in shape.verts], shape.faces, shape.uvs, r['texture'] + '.tga')
+
+
+def add_switches(recs, entries, lit):
+    """A wall plate for each house with lamps to turn off.  The record names every lamp by its exact position."""
+    wired = collections.OrderedDict()
+    for item, light in zip(entries, lit):               # lights() answers for the entries first, in their order
+        if item.get('switch'):
+            wired.setdefault(item['switch'], []).append(light[:3])
+    for (number, x, y, z, out_x, out_z), lamps in wired.items():
+        own = [k for k, r in enumerate(recs) if r['group'] == (number, 1)]
+        if not own:
+            continue
+        words = 'comp %d level 1 Building %d INNER' % (number, number)
+        words += ''.join(' SWITCH %f %f %f' % move(at) for at in lamps)
+        ax, az = out_z * 0.0625, -out_x * 0.0625              # half the plate's width, along the wall
+        back, front = (x, z), (x - out_x * 0.012, z - out_z * 0.012)
+        shape = assets.geom.Mesh()
+        shape.poly([(front[0] - ax, y - 0.108, front[1] - az), (front[0] + ax, y - 0.108, front[1] + az),
+                    (front[0] + ax, y + 0.108, front[1] + az), (front[0] - ax, y + 0.108, front[1] - az)],
+                   [(0, 1), (1, 1), (1, 0), (0, 0)], (-out_x, 0, -out_z))
+        recs.insert(own[-1] + 1, {'name': 'SWITCHEO%d_1SHARED' % (4000 + number), 'words': words,
+                                  'group': (number, 1), 'far': False, 'leaf': False, 'texture': 'switch',
+                                  'shape': shape})
 
 
 def index(root, sub, recs, extra=''):
@@ -486,6 +525,32 @@ def blend_map(layout, placed, half, ground=None, size=256):
 def build(layout_path, work, edited=None):
     with open(layout_path, encoding='utf-8') as f:
         layout = json.load(f)
+    urban_prefabs.mitre(layout.get('place', []))       # bends laid in straight pieces meet flush
+    import tiers
+    tiers.apply(layout)                                 # paint, wall tops and clutter to suit how well off it is
+    import walled_edge
+    walled_edge.close_in(layout)
+    import open_sea
+    gone, faced = open_sea.apply(layout)
+    if faced or gone:
+        print('open sea: %d things removed, %d pier ends faced' % (gone, faced))
+    import stairs_fit
+    graded = stairs_fit.apply(layout)
+    if graded:
+        print('stairs: street levelling kept off %d' % graded)
+    import vehicles
+    swapped, coloured = vehicles.apply(layout)
+    if swapped or coloured:
+        print('vehicles: %d changed to civilian ones, %d in the owner\'s colour' % (swapped, coloured))
+    import road_rules
+    moved, out = road_rules.apply(layout)
+    if moved or out:
+        print('roads: %d things moved off them, %d left out' % (moved, out))
+    import grounds
+    laid = grounds.apply(layout)                        # lawns and paving, or rough grass: "grounds": true
+    if laid:
+        print('grounds: %s' % laid)
+    land.SKIRT = 6.0 if layout.get('backdrop') else 110.0   # a town shut in by wall and backdrop needs no hills
     name = layout['name']
     half = layout.get('size', 96) / 2.0
     seed = layout.get('seed', 1)
@@ -497,12 +562,22 @@ def build(layout_path, work, edited=None):
                           layout.get('relief', []), layout.get('roads', []), layout.get('rough', 1.0))
     if layout.get('sheer'):
         ground.use_drawn(1.0)
+    lamp_posts.darken(layout)
     placed = place_all(layout, ground, rng)
+    posts, own_lamps = lamp_posts.add(layout, ground, placed)
+    placed += posts
+    if layout.get('clutter'):                           # ground dressing, for the layouts that ask for it
+        import clutter
+        placed += clutter.add(layout, ground, placed)
+    put(work, 'moon.txt', '%d\n' % lamp_posts.moon_of(layout))
     splat = layout.get('blend', True)
     textures = dict(TEXTURES, **layout.get('textures', {}))
     meshes = land.ground_meshes(ground, textures)
-    surfaces = [road_surface(ground, r) for r in layout.get('roads', []) if r.get('surface')]
+    surfaces = [road_surface(ground, r, k) for k, r in
+                enumerate(layout.get('roads', []) + layout.get('paving', [])) if r.get('surface')]
     used = {t for p in placed for t, _, _ in p.meshes}
+    used |= {t for p in surfaces for t, _, _ in p.meshes if layout.get('paving')}
+    used |= set(textures.values()) | set(layout.get('blend_textures', BLEND)) | set(layout.get('hill_textures', HILLS))
     for texture in sorted(used & set(own_textures.MAKERS)):     # make_map copies these into the game
         put(os.path.join(work, 'textures'), texture + '.tga', own_textures.MAKERS[texture]())
     geom_records, buildings = records(placed + surfaces, meshes,
@@ -510,6 +585,8 @@ def build(layout_path, work, edited=None):
 
     _working(geom_records, layout.get('working_doors'))
     doors = [d for p in placed for d in p.doors]
+    unseen = [r for r in geom_records if r.get('unseen')]            # in the physics only, never drawn
+    geom_records = [r for r in geom_records if not r.get('unseen')]
     if edited:                                          # geometry from a .glb someone has worked on
         geom_records, doors = meshfile.load(edited)
         geom_records = [part for r in geom_records for part in _pieces(r)]
@@ -522,7 +599,7 @@ def build(layout_path, work, edited=None):
     else:
         solids = [s for p in placed for s in p.solids]
         tris = [tuple(m.verts[i] for i in face) for p in placed for (t, level, kind), m in p.meshes.items()
-                if kind == 'solid' and level == 1 for face in m.faces]
+                if kind in ('solid', 'unseen') and level == 1 for face in m.faces]
         world = walk.World(ground.height, solids)
         world.sheer = layout.get('sheer', False)
     os.makedirs(work, exist_ok=True)
@@ -539,32 +616,109 @@ def build(layout_path, work, edited=None):
         points = [(p[0], p[2], graph.normals[k], graph.number[k], graph.flags[k]) for k, p in enumerate(graph.pos)]
         links, floor = [list(n) for n in graph.links], graph.ground_count
         print('decks: %d, %d points on them, %d turn points up there' % (len(decks), len(points) - floor, graph.turns))
-    start = min(range(floor), key=lambda k: math.dist(points[k][:2], layout.get('start', (0, 0))))
+    ways, found = set(), set()                  # start in the main body of the walking grid, not on a point cut off
+    for k in range(floor):                      # from it (a turn point pressed against a post can be)
+        if k not in found:
+            part = walk.reachable(links, k)
+            found |= set(part)
+            ways = max(ways, set(part), key=len)
+    start = min((k for k in ways if k < floor), key=lambda k: math.dist(points[k][:2], layout.get('start', (0, 0))))
     seen = walk.reachable(links, start)
-    lost = [b[0] for b in buildings if not any(points[k][3] == b[0] for k in seen)]
+    # a building is entered when a point of its own can be reached; a solid one has none on the ground (a stand: rooms
+    # off), and is entered by what can be reached on top of it
+    lost = [b[0] for b in buildings if not any(points[k][3] == b[0] for k in seen) and not (
+        not any(p[3] == b[0] for p in points[:floor]) and
+        any(k >= floor and b[1] < points[k][0] < b[3] and b[2] < points[k][1] < b[4] for k in seen))]
     print('buildings: %d, doors: %d, cannot be entered: %s' % (len(buildings), len(doors), lost or 'none'))
+    ends = {}                                   # entries and exits: how big is the patch a squad would arrive on?
+    corners = [[0, -half + 4], [half - 4, 0], [0, half - 4], [-half + 4, 0]]
+    for what in ('entries', 'exits'):
+        for at in layout.get(what, layout.get('entries', corners)):
+            k = min(range(floor), key=lambda k: math.dist(points[k][:2], at))
+            if k not in seen:
+                ends['%s %s' % (what, at)] = {'patch': len(walk.reachable(links, k)), 'off': math.dist(points[k][:2], at),
+                                              'main': min(math.dist(points[j][:2], at) for j in seen if j < floor)}
+    if ends:
+        print('entries and exits cut off: %s' % ends)
+    # points nobody can walk to (cliff faces, the lip outside a wall, flat tops with no way up) are left out: a fighter
+    # or a destination put on one is stuck there
+    left_out = []
+    # "perches" [[x, z, height above the ground]]: points up there that someone is put on, though nobody can climb to them
+    for px, pz, high in layout.get('perches', []) if graph else []:
+        seen = set(seen) | {k for k in range(floor, len(points)) if math.dist(points[k][:2], (px, pz)) <= 2.5
+                            and abs(graph.pos[k][1] - ground.height(px, pz) - high) < 0.5}
+    seen = set(seen) - walk.walled_in(
+        graph.pos if graph else [(p[0], ground.height(p[0], p[1]), p[1]) for p in points], links,
+        [tuple(r['shape'].verts[i] for i in face) for r in geom_records + unseen
+         if not (r['leaf'] or r['far'] or r.get('glass') or 'open' in r or 'Door' in r['name'])
+         for face in r['shape'].faces], floor, start)
+    if len(seen) < len(points):
+        left_out = [points[k][:2] for k in range(len(points)) if k not in seen]
+        new = {old: k for k, old in enumerate(sorted(seen))}
+        if graph:
+            graph.keep(seen)
+        links = [[new[j] for j in links[k] if j in new] for k in sorted(seen)]
+        points = [points[k] for k in sorted(seen)]
+        floor = sum(k < floor for k in seen)
+        start, seen = new[start], set(range(len(points)))
+        print('walking points nobody can get to, left out: %d' % len(left_out))
     print('walking points: %d, %d reachable from the start' % (len(points), len(seen)))
+    if os.environ.get('MAPKIT_WALK_ONLY'):           # diagnosis: write where the cut-off points are, and stop
+        cut = sorted(set(range(floor)) - set(seen))
+        where = {}
+        for b in buildings:
+            own = [points[k][:2] for k in range(floor) if points[k][3] == b[0]]
+            if b[0] in lost:
+                where[b[0]] = [len(own), [sum(float(p[i]) for p in own) / max(1, len(own)) for i in (0, 1)]]
+        at = graph.pos if graph else [(p[0], ground.height(p[0], p[1]), p[1]) for p in points]
+        stone = [tuple(r['shape'].verts[i] for i in face) for r in geom_records + unseen
+                 if not (r['leaf'] or r['far'] or r.get('glass') or 'open' in r) for face in r['shape'].faces]
+        ways = graph.links if graph else links
+        walk.shorten_at_doors(at, ways, door_lines(geom_records), start,
+                              also=walk.wall_links(at, ways, stone, 0.0))
+        walls = sorted((k, n) for k, n in walk.wall_links(at, ways, stone, 0.0) if k < n)
+        rock = []                               # links the ground stands more than 0.6 m above, somewhere along them
+        for k in range(len(at)):
+            for n in ways[k]:
+                if k < n:
+                    (ax, ay, az), (bx, by, bz) = at[k], at[n]
+                    steps = int(math.hypot(bx - ax, bz - az) / 0.25) + 1
+                    deep = max(ground.height(ax + (bx - ax) * s / steps, az + (bz - az) * s / steps)
+                               - (ay + (by - ay) * s / steps) for s in range(steps + 1))
+                    if deep > 0.6:
+                        rock.append((at[k], at[n], deep))
+        print('links left through upright faces: %d; through the ground: %d' % (len(walls), len(rock)))
+        put(work, 'links.json', json.dumps({'ends': ends, 'walls': [(at[k], at[n]) for k, n in walls],
+                                            'rock': rock,
+                                            'lost': [at[k] for k in range(len(at)) if k not in seen]}, default=float).encode())
+        put(work, 'lost.json', json.dumps({'lost': [points[k][:2] for k in cut], 'left_out': left_out,
+                                           'buildings': where}, default=float).encode())
+        raise SystemExit('walk only: lost.json written')
 
     top = max(ground.height(x, z) for x in range(-int(half + land.SKIRT), int(half + land.SKIRT), 6)
               for z in range(-int(half + land.SKIRT), int(half + land.SKIRT), 6))
     top = max([top] + [v[1] for r in geom_records if not r['far'] for v in r['shape'].verts[::7]])
     low = min(-4.0, min(ground.height(x, z) for x in range(-int(half), int(half) + 1, 4)
                         for z in range(-int(half), int(half) + 1, 4)))
-    phys = [r for r in geom_records if not r['leaf']]
+    entries = layout.get('lamps', []) + own_lamps
+    lit = lamp_posts.lights(entries, geom_records, ground, lamp_posts.post_heads(placed))
+    add_switches(geom_records, entries, lit)
+    phys = [r for r in geom_records if not r['leaf']] + unseen
     index(src, '', geom_records)
     n = len(phys)
     index(src, 'PhysicsGeom', phys, 'CAMPHYS LEVELCAMPHYS NOCP m%d.mesh "EO9999CamBox" coord=0.0 0.0 0.0\n' % n
           + 'NOCP m%d.mesh "EO9998GridEdge" coord=0.0 0.0 0.0\n' % (n + 1))
-    put(src, os.path.join('PhysicsGeom', 'm%d.mesh' % n), camera_box('EO9999CamBox', half + land.SKIRT + 20, low - 8, top + 30))
+    reach = half + land.SKIRT + 20
+    camera = half - 0.1 if layout.get('backdrop') else reach     # a walled town: the camera stays inside the wall
+    put(src, os.path.join('PhysicsGeom', 'm%d.mesh' % n), camera_box('EO9999CamBox', camera, low - 8, top + 30))
     put(src, os.path.join('PhysicsGeom', 'm%d.mesh' % (n + 1)), grid_marker('EO9998GridEdge', half + land.SKIRT + 20, low - 8))
 
     lamps = []
-    for item in layout.get('lamps', []):
-        x, z = item['at']
-        colour = item.get('colour', [255, 190, 110])
-        lamps.append('Omni %f %f %f  Range %f  Color %d %d %d  Intensity %f' % (
-            move((x, ground.height(x, z) + item.get('height', 2.4), z))
-            + (item.get('range', 8.0),) + tuple(c * 257 for c in colour) + (item.get('intensity', 1.5),)))
+    cone = 'Direction 0.000000 -1.000000 0.000000  Phi %f  Theta %f  ' % (lamp_posts.PHI, lamp_posts.THETA)
+    for x, y, z, reach, colour, power, spot in lit:
+        lamps.append('%s %f %f %f  %sRange %f  Color %d %d %d  Intensity %f' % (
+            ('Spot' if spot else 'Omni',) + move((x, y, z)) + (cone if spot else '', reach)
+            + tuple(c * 257 for c in colour) + (power,)))
     put(src, 'Torch.ini', 'ALIF 2\nCount %d\n' % len(lamps) + ''.join(l + '\n' for l in lamps))
     put(src, 'LevelBuild.cfg', 'ProcessSamples ' + '1 ' * 16 + '\n')
     put(src, os.path.join('Spots', 'Spots.dir'), 'END\n')
@@ -577,9 +731,9 @@ def build(layout_path, work, edited=None):
                          'walking grid coarser' % (name, len(points)))
     leaves = door_lines(geom_records)
     at = graph.pos if graph else [(p[0], ground.height(p[0], p[1]), p[1]) for p in points]
-    stone = [tuple(r['shape'].verts[i] for i in face) for r in geom_records
+    stone = [tuple(r['shape'].verts[i] for i in face) for r in geom_records + unseen
              if not (r['leaf'] or r['far'] or r.get('glass') or 'open' in r) for face in r['shape'].faces]
-    through = walk.wall_links(at, graph.links if graph else links, stone)
+    through = walk.wall_links(at, graph.links if graph else links, stone, 0.0)      # short steps too
     print('long links through doors or walls taken out: %d' % walk.shorten_at_doors(
         at, graph.links if graph else links, leaves, start, also=through))
     if graph:

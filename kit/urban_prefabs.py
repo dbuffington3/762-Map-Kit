@@ -23,6 +23,7 @@ import numpy as np
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import assets
 import urban_textures
+import clutter_models
 from urban_textures_art import map_sign
 import geom
 from geom import Piece
@@ -32,6 +33,7 @@ STOREY, THICK = 3.0, 0.2
 DOOR_W, DOOR_H, INNER_W = 1.4, 2.3, 1.2
 SILL, HEAD = 1.0, 2.2
 COLOURS = [c for c in PAINT]
+WELL_KEPT = False           # set by kit/tiers.py for the map being built: fresh paint on the painted storeys
 
 
 # =============================================================================================== helpers
@@ -108,7 +110,12 @@ def _panel(p, n, x, z, y0, y1, width, tex, uv=(0, 0, 1, 1), level=1, off=0.025, 
 
 
 def _sign(p, n, x, z, y, name, width=3.2, level=1):
-    _panel(p, n, x, z, y, y + width / 4.0, width, T('signs'), sign_uv(map_sign(p, name)), level, off=0.06)
+    # a signboard standing 0.15 m off the wall, clear of roof edges and ledges, which reach 0.12
+    nx, nz = n
+    high, h = width / 4.0, width / 2 + 0.03
+    xs, zs = sorted((x - abs(nz) * h, x + abs(nz) * h + nx * 0.15)), sorted((z - abs(nx) * h, z + abs(nx) * h + nz * 0.15))
+    _trim(p, xs[0], zs[0], xs[1], zs[1], y - 0.03, y + high + 0.03, T('iron'), level, bottom=True)
+    _panel(p, n, x, z, y, y + high, width, T('signs'), sign_uv(map_sign(p, name)), level, off=0.16)
 
 
 def _wall(p, axis, at, a, b, openings, high, skin, base=0.0, level=1, scale=(3.0, 3.0)):
@@ -178,6 +185,14 @@ def _leaves(p, axis, at, out, c, width, head, tex):
     for hinge, end in hung:
         h, long = point(hinge), abs(end - hinge)
         p.leaves.append((h, point(end), (h[0] + inx * long, 0.0, h[2] + inz * long), head - 0.03, tex))
+
+
+def _roller(p, axis, at, c, width, head, tex):
+    """A roll-up door across a wide opening (take the opening's ordinary leaves away first).  Written as a leaf
+    whose open end is its shut end: the build then raises it into the top of the frame instead of swinging it."""
+    point = lambda v: (v, 0.0, at) if axis == 0 else (at, 0.0, v)
+    lo, hi = c - width / 2 + 0.03, c + width / 2 - 0.03
+    p.leaves.append((point(lo), point(hi), point(hi), head - 0.03, tex))
 
 
 def _gable(p, x0, z0, x1, z1, top, rise, tiles, skin, over=0.3):
@@ -266,9 +281,10 @@ def _facade(p, rect, y0, storeys, style, colour, level=2, front=None, kind='soli
                                        ('left', z0, z1, x0, 0, -1), ('right', z0, z1, x1, 0, 1)):
         name = front if front and side == 'front' else style
         bays = max(1, round((b - a) / 3.0))
-        key, per = 'facade_%s_%s' % (name, colour), 1.0
-        if bays >= 2 and 'facade_wide_%s_%s' % (name, colour) in urban_textures.NAMES:
-            key, per = 'facade_wide_%s_%s' % (name, colour), 2.0
+        kept = 'fine_' if WELL_KEPT and name != 'burnt' else ''
+        key, per = 'facade_%s%s_%s' % (kept, name, colour), 1.0
+        if bays >= 2 and 'facade_%swide_%s_%s' % (kept, name, colour) in urban_textures.NAMES:
+            key, per = 'facade_%swide_%s_%s' % (kept, name, colour), 2.0
         q = [(a, y0, at), (b, y0, at), (b, y1, at), (a, y1, at)] if axis == 2 else \
             [(at, y0, a), (at, y0, b), (at, y1, b), (at, y1, a)]
         out = [0, 0, 0]
@@ -450,7 +466,7 @@ def shop_house(rng, w=7.0, d=9.0, storeys=2, colour=None, wear=None, sign=None, 
                     _balcony(p, (0, 1), x1 - 2.0, z1, 2.6, y=k * STOREY + 0.1)    # over the window, not the sign
         top = storeys * STOREY
         if roof == 'tile':
-            _gable(p, x0, z0, x1, z1, top, 1.4, T('rooftile' if wear == 'clean' else 'rooftile_old'), skin)
+            _gable(p, x0, z0, x1, z1, top, 1.4, T('rooftile' if wear in ('clean', 'fine') else 'rooftile_old'), skin)
             if storeys == 1:
                 _slab(p, (x0, z0, x1, z1), top, T('concrete_stained'))
         else:
@@ -515,7 +531,7 @@ def colonial_house(rng, w=15.0, d=14.0, colour=None, wear=None):
     outer = [(x0 - 0.3, 3.45, z0 - 0.3), (x1 + 0.3, 3.45, z0 - 0.3), (x1 + 0.3, 3.45, z1 + 0.3), (x0 - 0.3, 3.45, z1 + 0.3)]
     inner = [(px0 + over, 2.85, pz0 + over), (px1 - over, 2.85, pz0 + over), (px1 - over, 2.85, pz1 - over),
              (px0 + over, 2.85, pz1 - over)]
-    tiles = T('rooftile' if wear == 'clean' else 'rooftile_old')
+    tiles = T('rooftile' if wear in ('clean', 'fine') else 'rooftile_old')
     for i in range(4):
         j = (i + 1) % 4
         q = [outer[i], outer[j], inner[j], inner[i]]
@@ -593,7 +609,7 @@ def office_block(rng, w=16.0, d=12.0, storeys=3, colour=None, wear=None, sign=No
     sign = sign or SIGNS[7]
     p = _building(rect)
     back, front = _hall_block(p, rect, skin, _skin('white', 'worn'), back_rooms=3, front_window=2.0)
-    _floor(p, rect, T('tile_pattern' if wear == 'clean' else 'tile_checker'))
+    _floor(p, rect, T('tile_pattern' if wear in ('clean', 'fine') else 'tile_checker'))
     for c in back + front:
         z = z0 + 1.5 if c in back else z1 - 1.8
         _box(p, c - 0.8, z - 0.35, c + 0.8, z + 0.35, 0, 0.78, T('wood_dark'), scale=(2, 1.5))
@@ -769,12 +785,12 @@ def city_block(rng, w=9.0, d=10.0, storeys=3, colour=None, ground='shopfront', u
     top = storeys * STOREY
     if roof == 'tile':
         _flat(p, x0, z0, x1, z1, top, T('concrete_stained'), 2)
-        _gable(p, x0, z0, x1, z1, top, 1.5, T('rooftile_old' if rng.random() < 0.5 else 'rooftile'), _skin(colour, 'worn'))
+        _gable(p, x0, z0, x1, z1, top, 1.5, T('rooftile_old' if rng.random() < 0.5 else 'rooftile'), _skin(colour, 'fine' if WELL_KEPT else 'worn'))
     else:
         _slab(p, rect, top, T('tar'), over=0.12)
         for r in ((x0, z0, x1, z0 + 0.2), (x0, z1 - 0.2, x1, z1), (x0, z0 + 0.2, x0 + 0.2, z1 - 0.2),
                   (x1 - 0.2, z0 + 0.2, x1, z1 - 0.2)):
-            _trim(p, *r, top, top + 0.6, _skin(colour, 'worn'), 2)
+            _trim(p, *r, top, top + 0.6, _skin(colour, 'fine' if WELL_KEPT else 'worn'), 2)
     for k in range(signs):
         x = x0 + (k + 0.5) * w / max(signs, 1)
         _sign(p, (0, 1), x, z1, 2.55, rng.choice(SIGNS), min(3.2, w / max(signs, 1) - 0.4))
@@ -950,15 +966,20 @@ def market_stalls(rng, count=4, rows=2, spacing=3.4, aisle=3.0):
 
 # =============================================================================================== walls and gates
 def compound_wall(rng, length=8.0, high=2.4, colour=None, wear=None, top='glass'):
-    """A plastered yard wall along x.  top: 'glass' (broken bottles), 'rail' (iron spikes), 'tile' or 'none'."""
-    skin = _skin(_pick(rng, colour, COLOURS), _pick(rng, wear, ('clean', 'worn', 'worn')))
+    """A plastered yard wall along x.  top: 'glass' (broken bottles), 'rail' (iron spikes), 'tile', 'coping' (a
+    dressed stone course) or 'none'."""
+    wear = _pick(rng, wear, ('clean', 'worn', 'worn'))
+    skin = _skin(_pick(rng, colour, COLOURS), wear)
     p = Piece()
     h = length / 2
     _box(p, -h, -0.14, h, 0.14, 0, high, skin)
     if top == 'tile':
         for s in (-1, 1):
             _quad(p, [(-h, high + 0.22, 0), (h, high + 0.22, 0), (h, high - 0.02, s * 0.3), (-h, high - 0.02, s * 0.3)],
-                  [(-h / 2.5, 0), (h / 2.5, 0), (h / 2.5, 0.25), (-h / 2.5, 0.25)], T('rooftile_old'))
+                  [(-h / 2.5, 0), (h / 2.5, 0), (h / 2.5, 0.25), (-h / 2.5, 0.25)],
+                  T('rooftile' if wear in ('clean', 'fine') else 'rooftile_old'))
+    elif top == 'coping':
+        _trim(p, -h, -0.19, h, 0.19, high, high + 0.1, clutter_models.STONE)
     elif top in ('glass', 'rail'):
         x = -h + 0.12
         while x < h - 0.05:
@@ -977,9 +998,9 @@ def _bars(p, x0, x1, z, y0, y1, step=0.2):
         _trim(p, x0, z - 0.025, x1, z + 0.025, y, y + 0.05, T('iron'), bottom=True)
 
 
-def gate(rng, width=3.2, open=True, colour=None, high=2.8):
+def gate(rng, width=3.2, open=True, colour=None, high=2.8, wear='worn'):
     """Two gate posts and iron leaves.  open: swung back (towards -z) and walk through; closed: shut."""
-    skin = _skin(_pick(rng, colour, COLOURS), 'worn')
+    skin = _skin(_pick(rng, colour, COLOURS), wear)
     p = Piece()
     h = width / 2
     for x in (-h - 0.55, h):
@@ -996,21 +1017,21 @@ def gate(rng, width=3.2, open=True, colour=None, high=2.8):
     return p
 
 
-def low_wall(rng, length=4.0, high=1.1, colour=None):
+def low_wall(rng, length=4.0, high=1.1, colour=None, wear='worn'):
     """Waist high: crouch behind it, fire over it."""
     p = Piece()
     h = length / 2
-    skin = _skin(_pick(rng, colour, COLOURS), 'worn')
+    skin = _skin(_pick(rng, colour, COLOURS), wear)
     _box(p, -h, -0.15, h, 0.15, 0, high, skin)
     _trim(p, -h, -0.19, h, 0.19, high, high + 0.07, T('concrete_plain'))
     return p
 
 
-def railing(rng, length=4.0, colour=None):
+def railing(rng, length=4.0, colour=None, wear='worn'):
     """A knee wall with iron bars: stops walking, not sight."""
     p = Piece()
     h = length / 2
-    _box(p, -h, -0.12, h, 0.12, 0, 0.6, _skin(_pick(rng, colour, COLOURS), 'worn'), solid=False, kind='trim')
+    _box(p, -h, -0.12, h, 0.12, 0, 0.6, _skin(_pick(rng, colour, COLOURS), wear), solid=False, kind='trim')
     _bars(p, -h, h, 0.0, 0.6, 1.8)
     p.block(-h, -0.12, h, 0.12, 0, 1.8)
     return p
@@ -1057,7 +1078,55 @@ def gallery(rng, length=10.0, width=1.8, height=3.0):
 
 
 # =============================================================================================== streets
-def paving(rng, w=8.0, d=8.0, surface='sidewalk', lift=0.04):
+def mitre(items):
+    """Make paving pieces that follow a bend meet flush.  A curve is laid as straight pieces, whose square ends
+    stick out as teeth (or, on the pavements beside it, overlap and gap): each such end is moved to where the
+    two centre lines cross and cut along the angle's bisector.  Changes the items' 'at' and options."""
+    strips = []
+    for it in items:
+        o = it.get('options', {})
+        if it.get('asset') != 'paving' or not it.get('at'):
+            continue
+        yaw = math.radians(it.get('yaw', 0.0))
+        u = (math.sin(yaw), math.cos(yaw))
+        half, (x, z) = o.get('d', 8.0) / 2, it['at']
+        strips.append((it, o, u, [(x - u[0] * half, z - u[1] * half), (x + u[0] * half, z + u[1] * half)]))
+    cuts = {}                                           # (strip, end): (new end point, skew)
+    for k, (it, o, u, pts) in enumerate(strips):
+        n = (u[1], -u[0])                               # the piece's own +x
+        for end in (0, 1):
+            near = []
+            for j, (_, p, v, q) in enumerate(strips):
+                if j == k or (p.get('w'), p.get('surface'), p.get('lift')) != \
+                        (o.get('w'), o.get('surface'), o.get('lift')):
+                    continue
+                for e in (0, 1):
+                    way = (-v[0], -v[1]) if e == end else v        # the neighbour, drawn the same way round
+                    a, b = (way, u) if end == 0 else (u, way)      # the way into and out of the joint
+                    cross = a[0] * b[1] - a[1] * b[0]
+                    if abs(cross) < 0.01 or a[0] * b[0] + a[1] * b[1] < 0.6:
+                        continue
+                    dx, dz = q[e][0] - pts[end][0], q[e][1] - pts[end][1]
+                    t = (dx * v[1] - dz * v[0]) / (u[0] * v[1] - u[1] * v[0])      # along u to the crossing
+                    joint = (pts[end][0] + u[0] * t, pts[end][1] + u[1] * t)
+                    far = max(math.dist(joint, pts[end]), math.dist(joint, q[e]))
+                    if far < 1.6 and math.dist(pts[end], q[e]) < 2.5:
+                        near.append((far, joint, a, b))
+            if not near:
+                continue
+            _, joint, a, b = min(near)
+            side = b[0] * n[0] + b[1] * n[1] if end else -(a[0] * n[0] + a[1] * n[1])
+            cuts[k, end] = joint, math.tan(math.atan2(side, a[0] * b[0] + a[1] * b[1]) / 2)
+    for k, (it, o, u, pts) in enumerate(strips):
+        if (k, 0) not in cuts and (k, 1) not in cuts:
+            continue
+        ends = [cuts.get((k, e), (pts[e], 0.0)) for e in (0, 1)]
+        (p0, s0), (p1, s1) = ends
+        it['at'] = [round((p0[0] + p1[0]) / 2, 3), round((p0[1] + p1[1]) / 2, 3)]
+        it.setdefault('options', {}).update(d=round(math.dist(p0, p1), 3), skew0=round(s0, 4), skew1=round(s1, 4))
+
+
+def paving(rng, w=8.0, d=8.0, surface='sidewalk', lift=0.04, skew0=0.0, skew1=0.0):
     """Flat paving for a yard or square (flat ground only).  surface: a ground texture key such as 'sidewalk',
     'pavers', 'cobbles', 'asphalt_plain', 'asphalt_zebra', or 'tile_red'."""
     p = Piece()
@@ -1066,7 +1135,11 @@ def paving(rng, w=8.0, d=8.0, surface='sidewalk', lift=0.04):
             a0, a1 = -w / 2 + i * w / math.ceil(w / 8.0), -w / 2 + (i + 1) * w / math.ceil(w / 8.0)
             b0, b1 = -d / 2 + j * d / math.ceil(d / 8.0), -d / 2 + (j + 1) * d / math.ceil(d / 8.0)
             tex = surface if surface.startswith('ground_') else T(surface)      # or one of the game's grounds
-            _flat(p, a0, b0, a1, b1, lift, tex, kind='road', scale=4.0 if surface.startswith('asphalt') else 2.0)
+            scale = 4.0 if surface.startswith('asphalt') else 2.0
+            # skew0, skew1 cut the two ends at an angle, so that the pieces of a bend meet flush (see mitre)
+            q = [(x, lift, z + x * (skew0 * (0.5 - z / d) - skew1 * (0.5 + z / d)))
+                 for x, z in ((a0, b0), (a1, b0), (a1, b1), (a0, b1))]
+            p.mesh(tex, 1, 'road').poly(q, [(v[0] / scale, v[2] / scale) for v in q], (0, 1, 0))
     return p
 
 
@@ -1107,27 +1180,30 @@ def planter(rng, length=2.0):
     return p
 
 
-def utility_pole(rng, height=8.0, span=0.0):
+def utility_pole(rng, height=8.0, span=0.0, lit=True):
     """A pole with a cross arm.  span: wires run that far towards +x (to the next pole)."""
     p = Piece()
     # the game's own pole, lamp arm and insulators, stretched to the height asked for; a second cross arm for wires
-    assets._stamp(p, 'game_lamp_arm', scale=(1.0, height / 5.66, 1.0))
-    _trim(p, -0.05, -0.8, 0.05, 0.8, height - 0.45, height - 0.33, T('wood_dark'), bottom=True)
+    assets._stamp(p, 'game_lamp_arm', scale=(1.0, height / 5.66, 1.0), lit=lit)
+    x = -0.38               # where the pole stands in that model: its lamp arm reaches out to +x
+    _trim(p, x - 0.05, -0.8, x + 0.05, 0.8, height - 0.45, height - 0.33, T('wood_dark'), bottom=True)
     if span:
         for z in (-0.7, -0.25, 0.3, 0.75):
             sag = rng.uniform(0.3, 0.6)
-            p.tube([(0, height - 0.3, z), (span / 2, height - 0.3 - sag, z), (span, height - 0.3, z)],
+            p.tube([(x, height - 0.3, z), (x + span / 2, height - 0.3 - sag, z), (x + span, height - 0.3, z)],
                    [0.012] * 3, T('iron'), sides=3, cap=False)
-    _trim(p, 0.14, -0.22, 0.4, 0.22, height - 1.9, height - 1.2, T('paint_white'), bottom=True)
-    p.block(-0.18, -0.18, 0.18, 0.18, 0, 3.0)
+    _trim(p, x + 0.14, -0.22, x + 0.4, 0.22, height - 1.9, height - 1.2, T('lamp_gear'), bottom=True)
+    p.block(x - 0.18, -0.18, x + 0.18, 0.18, 0, 3.0)
+    p.post = True
     return p
 
 
-def street_lamp(rng, height=4.5):
-    """The game's own street lamp; give it a lamp in the layout's "lamps" at the same place."""
+def street_lamp(rng, height=4.5, lit=True):
+    """The game's own street lamp.  It gives light from its lantern; lit=False: a dead one."""
     p = Piece()
-    assets._stamp(p, 'game_lamp', scale=(1.0, height / 4.76, 1.0))
+    assets._stamp(p, 'game_lamp', scale=(1.0, height / 4.76, 1.0), lit=lit)
     p.block(-0.18, -0.18, 0.18, 0.18, 0, 3.0)
+    p.post = True
     return p
 
 

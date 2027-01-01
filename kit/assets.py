@@ -33,13 +33,13 @@ CLOTH = ['obj_misc@cloth_001a', 'obj_misc@tent_002a', 'obj_misc@camonet_01j']
 WALL, TALL, DOOR, SILL, HEAD, WIDE = 0.2, 2.8, 2.2, 1.0, 2.0, 1.3
 
 
-def _stamp(p, name, x=0.0, y=0.0, z=0.0, yaw=0.0, scale=(1.0, 1.0, 1.0), wreck=False):
+def _stamp(p, name, x=0.0, y=0.0, z=0.0, yaw=0.0, scale=(1.0, 1.0, 1.0), wreck=False, lit=True):
     """One of the game's own models, read from the player's copy (see urban_props_game)."""
     scripts = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts')
     if scripts not in sys.path:
         sys.path.append(scripts)
     import urban_props_game
-    urban_props_game.stamp(p, name, x, y, z, yaw, scale, wreck)
+    urban_props_game.stamp(p, name, x, y, z, yaw, scale, wreck, lit=lit)
 
 
 # The game's wheel picture (82 x 82): hub faces as circles, a strip of tread down the right edge.

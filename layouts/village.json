@@ -1,12 +1,14 @@
 {
   "name": "mk_village",
+  "clutter": 1.1,
+  "clutter_keep": [[-44.0, -4.0], [-44.0, 3.0], [-32.5, -12.5], [-25.5, -3.5], [-19.5, -15.5], [-12.5, -32.5], [-7.5, -21.5], [-3.0, 44.0], [-2.0, 38.0], [0.0, -44.0], [3.0, 9.0], [4.0, 44.0], [7.0, -44.0], [25.5, -15.5], [44.0, -2.0], [44.0, 5.0]],
   "seed": 4,
   "size": 96,
   "title": "River Village",
   "description": "A jungle village on a crossroads, ringed by forested hills.",
   "game": {
     "id": "MkRiverVillage",
-    "world": [450, 315],
+    "world": [79, 128],
     "places": {"elder": [3, 9], "ambush": [-2, 38]},
     "npcs": [
       {"id": "MkElder", "name": "Old Tomas", "place": "elder",

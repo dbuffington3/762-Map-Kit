@@ -195,6 +195,66 @@ Writing these files: **[shipped]**; that the game reads them as loose files is n
   `player.MyTeam` to include the squad (see the example). **[shipped]**
 - A new item with its own name or description needs an entry in the game's item file: not covered by the kit.
 
+## Guards and townspeople from one data file
+
+`kit/population.py` fills the maps the squad can walk into with faction guards and civilians, without a story file
+per map. It is `quest.py` with the people added: run it **instead of** `quest.py`, with the same layouts and options.
+(`rebuild_all.py` calls `quest.py`, so run this after it, naming every layout.)
+
+```powershell
+python kit\population.py --population people.json <every layout> --install     # or set MAPKIT_POPULATION
+```
+
+The maps must be installed first: places are picked from each map's walking points and added to its sector file as
+`mk_pop_*`. Run it again after rebuilding a map (the rebuild writes the sector file afresh), and start a **new game**
+after changing the data. A town gets its people on the town itself, a battle map with `"visit"` on its walk-in
+square; a map with `"visit_foes"`, or a battle map with no square, gets none. The run prints the counts per map.
+**This has not been recorded as confirmed in the game**: check guards, reinforcements and shop visits on your maps.
+
+### The data file
+
+```json
+{
+  "factions": {"police": {"side": "government", "name": "Policeman",
+                          "models": ["<a name from an Actor line>"],
+                          "weapons": [["Pistol CZ 75B (.40 S&W)", "Pistol clip (CZ 75/15)"]],
+                          "lines": ["Move along."]}},
+  "types": {"residential": {"civilians": 6, "posts": 6, "patrol": 2, "spread": 0.45}},
+  "civilians": {"people": [["Townsman", "<a model>"]], "lines": ["Good day."]},
+  "maps": {"my_town": {"type": "residential", "faction": "police"}},
+  "talk_order": ["civilian", "police"]
+}
+```
+
+- `side`: `government`, `rebels`, `palinero` (the game's three) or `own`, a side of its own, so that attacking one
+  guard turns all of them. Guards start neutral.
+- A map entry can override its type, and takes `guards` (the whole garrison; default `posts + patrol`), `patrols`
+  (routes walked, 0 to 2), `area` (`[x0, z0, x1, z1]`, a walled headquarters: posts stay inside, its openings are the
+  gates), `clear` (metres kept from the map's own named places, 8), `reinforce` and `late`.
+- `civilians` is multiplied by the type's name: 4 for `residential`; 3 for `commercial`, `market`, `official`,
+  `shanty` and `village`; 1.5 otherwise. Limits: 30 guards, 36 civilians, 60 people on a map.
+- `talk_order` fixes the order the talk steps are written in, so that a new map does not renumber them. A map added
+  after saves exist gets `"late": true` ([why](AGENT-SCRIPTS.md#adding-to-a-script-that-has-saves)).
+
+### What the guards do
+
+- **Garrison:** pairs inside the ways in, at the doors of important buildings, at crossroads, checkpoints and
+  lookouts, then on the map's defence positions; the rest walk its patrol routes.
+- **Reinforcements:** the first time a whole post or patrol is killed, more men of the faction come on at
+  `mk_pop_rein_*` places (at the edge, far from the entries) 20 seconds later, turn on the player and march to where
+  the post stood. Once a game for each map. `reinforce` is the total number of fighters including them; the default is
+  one and a half times the garrison, never under 12 or over 30, and 0 turns them off.
+
+### What the townspeople do
+
+They are placed the game's own way: one group for a town (`TOWN_GROUP`, 30), scattered at random, each with one of
+the models in `civilians.people`; the engine's idle behaviour drifts them about. Do not give each person a group of
+their own: with 1,060 groups in all New Game failed to load (802 and 760 loaded), and `MOST_SQUADS` stops the build
+at 800. A third of them (2 to 10) **roam**: every other one visits a shop or cafe (a `fit_hall` with
+`"use": "shop"` or `"cafe"`), going in, coming out to the street and going home; the others stroll to two places 25
+to 70 metres off and back. One person is sent on at a time, the round takes about 90 seconds, and it starts again
+each time the squad walks in.
+
 ## Order of testing
 
 See [AGENT-CHECKING.md](AGENT-CHECKING.md#in-the-game). Build the story in that order and stop at the first thing
