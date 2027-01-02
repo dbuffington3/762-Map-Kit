@@ -1,0 +1,5 @@
+Parked swept-wing jet fighter (MiG-23 size, wings spread)
+No photograph and no downloaded model: the reference picture was generated locally in ComfyUI with Stable Diffusion
+XL base 1.0 (prompt: plastic scale model kit of a MiG-21F (seed 5003)), and turned into a textured mesh with the Trellis 2 image-to-3D
+workflow (the ComfyUI template 3d_pixal3d_trellis2_image_to_model.json, Trellis 2 branch).
+Made into the kit's model by scripts/aircraft/extract.py and parked.py mig23 (true size, repainted).

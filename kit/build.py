@@ -6,12 +6,15 @@ See layouts/village.json for the format.  Coordinates are metres from the middle
 "yaw" is in degrees, 0 facing north (a house's front door), 90 facing east.
 """
 import collections
+import functools
 import json
 import math
 import os
 import random
 import struct
 import sys
+
+import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '..', 'scripts')]
@@ -20,14 +23,17 @@ import lamps as lamp_posts
 import urban_prefabs                      #  (adds the town prefabs and textures)
 import gamemodels
 import images
+import floors
 import meshfile
 import terrain as land
 import textures as own_textures
+import texture_cache
 import thin
 import minimap
 import settings
 import walk
 import walk_decks
+import road_joins
 
 # where the middle of the map sits in the game's world (the squad arrives there when the sector has no
 # entry points of its own)
@@ -137,38 +143,67 @@ def place_all(layout, ground, rng):
     return placed
 
 
+def _drape(ground, quad, lift):
+    """A paved quad [((x, y, z), uv)] as it is, if it lies clear of the drawn ground; where that stands up through it (a
+    bank, a cliff's lip), cut along the ground's own triangles and laid on each."""
+    step, half = ground.step, ground.half
+    a, b, c, d = (v[0] for v in quad)
+
+    def clear(p, q, o):
+        return all(u * p[1] + v * q[1] + (4 - u - v) * o[1] - 4 * ground.height(*(
+            (u * p[k] + v * q[k] + (4 - u - v) * o[k]) / 4 for k in (0, 2))) > 4 * (lift - 0.035)
+            for u in range(5) for v in range(5 - u))
+    if clear(a, b, c) and clear(a, c, d) and clear(b, c, d) and clear(a, b, d):     # whichever way it is halved
+        return [quad]
+    poly = [(p[0], 0.0, p[2]) + tuple(uv) for p, uv in quad]
+    i0, i1 = (int((f(p[0] for p in poly) + half) // step) for f in (min, max))
+    j0, j1 = (int((f(p[2] for p in poly) + half) // step) for f in (min, max))
+    out = []
+    for i in range(i0, i1 + 1):
+        for j in range(j0, j1 + 1):
+            x0, z0 = -half + step * i, -half + step * j
+            x1, z1 = x0 + step, z0 + step
+            for tri in (((x0, 0, z0), (x1, 0, z0), (x1, 0, z1)), ((x0, 0, z0), (x1, 0, z1), (x0, 0, z1))):
+                part = floors.inside(poly, tri)
+                if part:
+                    out.append([((p[0], ground.height(p[0], p[2]) + lift, p[2]), p[3:]) for p in part])
+    return out or [quad]
+
+
 def road_surface(ground, road, order=0):
-    """A paved strip laid on the ground along a road ('surface': texture name)."""
+    """A paved strip laid on the ground along a road ('surface': texture name), mitred at its turns."""
     piece = assets.geom.Piece()
     mesh = piece.mesh(road['surface'], 1, 'road')
     half, edge = road['width'] / 2, ground.half - 0.1
-    path, way = [], 0.0
-    for a, b in zip(road['points'], road['points'][1:]):
-        leg = math.dist(a, b)
-        for k in range(int(leg)):
-            t = k / int(leg)
-            path.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
-    path.append(tuple(road['points'][-1]))
     across = max(2, int(road['width']))
-    last = None
-    for k, p in enumerate(path):
-        q, r = path[max(k - 2, 0)], path[min(k + 2, len(path) - 1)]
-        dx, dz = r[0] - q[0], r[1] - q[1]
-        nx, nz = dz / math.hypot(dx, dz), -dx / math.hypot(dx, dz)
-        if k:
-            way += math.dist(p, path[k - 1])
-        row = []
+    points, sides = road['points'], road_joins.offsets(road)
+    way, last = 0.0, None
+    lift = 0.05 + 0.002 * (order % 20)      # each road a hair higher than the last: two strips at one height flicker
+    for a, b, ma, mb in zip(points, points[1:], sides, sides[1:]):
+        leg = math.dist(a, b)
+        steps = max(1, int(leg))
+        ends = []
         for i in range(across + 1):
             s = -half + 2 * half * i / across
-            x, z = (max(-edge, min(edge, c)) for c in (p[0] + nx * s, p[1] + nz * s))
-            # each road a hair higher than the last: two strips at one height flicker where they cross
-            row.append(((x, ground.height(x, z) + 0.05 + 0.002 * (order % 20), z), (s / 4.0, way / 4.0)))
-        if last:
-            for i in range(across):
-                quad = [last[i], last[i + 1], row[i + 1], row[i]]
-                if quad[0][0] != quad[3][0]:
-                    mesh.poly([v[0] for v in quad], [v[1] for v in quad], (0, 1, 0))
-        last = row
+            p, q = (a[0] + ma[0] * s, a[1] + ma[1] * s), (b[0] + mb[0] * s, b[1] + mb[1] * s)
+            if (q[0] - p[0]) * (b[0] - a[0]) + (q[1] - p[1]) * (b[1] - a[1]) < 0:     # inside a sharp turn
+                p = q = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+            ends.append((s, p, q))
+        for k in range(0 if last is None else 1, steps + 1):
+            t = k / steps
+            row = []
+            for s, p, q in ends:
+                x, z = (max(-edge, min(edge, p[c] + (q[c] - p[c]) * t)) for c in (0, 1))
+                row.append(((x, ground.height(x, z) + lift, z),
+                            (s / 4.0, (way + leg * t) / 4.0)))
+            if last:
+                for i in range(across):
+                    quad = [last[i], last[i + 1], row[i + 1], row[i]]
+                    if quad[0][0] != quad[3][0] or quad[1][0] != quad[2][0]:
+                        for part in _drape(ground, quad, lift) if ground.drawn else [quad]:
+                            mesh.poly([v[0] for v in part], [v[1] for v in part], (0, 1, 0))
+            last = row
+        way += leg
     return piece
 
 
@@ -178,22 +213,20 @@ def hill_blend(ground, seed, size=512):
     noise = land.Noise(seed + 23)
     reach = ground.half + land.SKIRT
     cell = 2 * reach / size
-    heights = [[ground.height(-reach + (i + 0.5) * cell, -reach + (j + 0.5) * cell) for i in range(size)]
-               for j in range(size)]
-    rgba = bytearray(size * size * 4)
-    for j in range(size):
-        z = -reach + (j + 0.5) * cell
-        for i in range(size):
-            x = -reach + (i + 0.5) * cell
-            slope = math.hypot(heights[j][min(i + 1, size - 1)] - heights[j][max(i - 1, 0)],
-                               heights[min(j + 1, size - 1)][i] - heights[max(j - 1, 0)][i]) / (2 * cell)
-            ragged = noise.at(x, z, 14) * 0.9 + noise.at(x, z, 4) * 0.45
-            away = min(1.0, ground.outside(x, z) / 14.0)          # none where the hills meet the playing area
-            rock = away * land._smooth((slope + ragged - 0.9) / 0.4)
-            scrub = away * land._smooth((noise.at(x + 57, z - 91, 11) * 2.4 + 0.45)) * (1 - rock)
-            at = (j * size + i) * 4
-            rgba[at:at + 4] = bytes((int(rock * 255), int(rock * 255), int(rock * 255), int(scrub * 230)))
-    return size, size, bytes(rgba)
+    line = -reach + (np.arange(size) + 0.5) * cell
+    x, z = np.meshgrid(line, line)
+    heights = land.heights(ground.height, x, z)
+    k = np.arange(size)
+    up, down = np.minimum(k + 1, size - 1), np.maximum(k - 1, 0)
+    slope = np.hypot(heights[:, up] - heights[:, down], heights[up] - heights[down]) / (2 * cell)
+    ragged = noise.many(x, z, 14) * 0.9 + noise.many(x, z, 4) * 0.45
+    outside = np.array([[ground.outside(a, b) for a in line.tolist()] for b in line.tolist()])
+    away = np.minimum(1.0, outside / 14.0)                    # none where the hills meet the playing area
+    rock = away * land.smooth_many((slope + ragged - 0.9) / 0.4)
+    scrub = away * land.smooth_many((noise.many(x + 57, z - 91, 11) * 2.4 + 0.45)) * (1 - rock)
+    rgba = np.empty((size, size, 4), np.uint8)
+    rgba[..., :3], rgba[..., 3] = (rock * 255).astype(int)[..., None], (scrub * 230).astype(int)
+    return size, size, rgba.tobytes()
 
 
 def _to_segment(p, a, b):
@@ -391,9 +424,16 @@ def _merge(merged, piece, big=False):
             m.faces.append((n, n + 1, n + 2))
 
 
+_TEXTS = {}                  # holds each shape too, so that no id() is used twice
+
+
 def mesh_text(r):
     shape = r['shape']
-    return gamemodels._mesh_text(r['name'], [move(p) for p in shape.verts], shape.faces, shape.uvs, r['texture'] + '.tga')
+    key = r['name'], r['texture'], id(shape)                # the drawn and the solid copy are the same text
+    if key not in _TEXTS:
+        _TEXTS[key] = shape, gamemodels._mesh_text(r['name'], [move(p) for p in shape.verts], shape.faces, shape.uvs,
+                                                   r['texture'] + '.tga').replace('\n', '\r\n').encode('cp1251')
+    return _TEXTS[key][1]
 
 
 def add_switches(recs, entries, lit):
@@ -462,10 +502,12 @@ def grid_marker(name, half, low):
     return gamemodels._mesh_text(name, mesh.verts, mesh.faces, mesh.uvs, TEXTURES['flat'] + '.tga')
 
 
-def camera_box(name, half, low, high):
-    """Closed box, faces turned inward, that the camera has to stay inside (without it the screen goes black)."""
+def camera_box(name, half, low, high, deep=None):
+    """Closed box, faces turned inward, that the camera has to stay inside (without it the screen goes black).
+    deep: its half size north to south, for a map less deep than it is wide."""
     mesh = assets.geom.Mesh()
-    lo, hi = move((-half, low, -half)), move((half, high, half))
+    deep = deep or half
+    lo, hi = move((-half, low, -deep)), move((half, high, deep))
     for axis in range(3):
         for sign in (-1, 1):
             u, v = [k for k in range(3) if k != axis]
@@ -491,34 +533,34 @@ def blend_map(layout, placed, half, ground=None, size=256):
              for a, b in zip(road['points'], road['points'][1:])]
     yards = [p.footprint for p in placed if p.building]
     shade = [(s.cx, s.cz, s.reach()) for p in placed if not p.building for s in p.solids]
-    rgba = bytearray(size * size * 4)
-    for j in range(size):
-        z = (j + 0.5) / size * 2 * half - half
-        for i in range(size):
-            x = (i + 0.5) / size * 2 * half - half
-            wobble = noise.at(x, z, 3.5) * 2.2 + noise.at(x, z, 1.2) * 0.7
-            earth = 0.0
-            for a, b, w in roads:
-                earth = max(earth, (w / 2 + 1.2 - _to_segment((x, z), a, b) + wobble) / 1.6)
-            for x0, z0, x1, z1 in yards:
-                d = math.hypot(max(x0 - x, 0, x - x1), max(z0 - z, 0, z - z1))
-                earth = max(earth, (2.4 - d + wobble) / 1.8)
-            # broad patches of sandy dirt through the grass, about half the open ground
-            bare = noise.at(x + 17, z + 5, 17) * 1.8 + noise.at(x - 31, z + 47, 5) * 0.9 + noise.at(x, z, 1.6) * 0.5 + 0.54
-            earth = max(0.0, min(1.0, max(earth, bare)))
-            soil = max(0.0, min(1.0, noise.at(x + 90, z - 50, 9) * 3.2 - 0.35))
-            for cx, cz, r in shade:
-                if abs(x - cx) < 3 and abs(z - cz) < 3:
-                    soil = max(soil, min(1.0, (r + 0.9 - math.hypot(x - cx, z - cz) + wobble * 0.4)))
-            if ground is not None:                    # banks and cliff faces are bare
-                slope = math.hypot(ground.height(x + 0.5, z) - ground.height(x - 0.5, z),
-                                   ground.height(x, z + 0.5) - ground.height(x, z - 0.5))
-                if slope > 0.45:
-                    soil, earth = 1.0, max(earth * 0.4, 0.0)
-            soil = max(0.0, soil) * (1 - earth)
-            at = (j * size + i) * 4
-            rgba[at:at + 4] = bytes((int(earth * 255), int(earth * 255), int(earth * 255), int(soil * 200)))
-    return size, size, bytes(rgba)
+    line = (np.arange(size) + 0.5) / size * 2 * half - half
+    x, z = np.meshgrid(line, line)
+    wobble = noise.many(x, z, 3.5) * 2.2 + noise.many(x, z, 1.2) * 0.7
+    earth = np.zeros((size, size))
+    for (ax, az), (bx, bz), w in roads:
+        dx, dz = bx - ax, bz - az
+        t = np.maximum(0.0, np.minimum(1.0, ((x - ax) * dx + (z - az) * dz) / max(dx * dx + dz * dz, 1e-9)))
+        earth = np.maximum(earth, (w / 2 + 1.2 - np.hypot(x - (ax + t * dx), z - (az + t * dz)) + wobble) / 1.6)
+    for x0, z0, x1, z1 in yards:
+        d = np.hypot(np.maximum(np.maximum(x0 - x, 0), x - x1), np.maximum(np.maximum(z0 - z, 0), z - z1))
+        earth = np.maximum(earth, (2.4 - d + wobble) / 1.8)
+    # broad patches of sandy dirt through the grass, about half the open ground
+    bare = noise.many(x + 17, z + 5, 17) * 1.8 + noise.many(x - 31, z + 47, 5) * 0.9 + noise.many(x, z, 1.6) * 0.5 + 0.54
+    earth = np.maximum(0.0, np.minimum(1.0, np.maximum(earth, bare)))
+    soil = np.maximum(0.0, np.minimum(1.0, noise.many(x + 90, z - 50, 9) * 3.2 - 0.35))
+    for cx, cz, r in shade:
+        i0, i1 = np.searchsorted(line, (cx - 3, cx + 3))
+        j0, j1 = np.searchsorted(line, (cz - 3, cz + 3))
+        w = np.s_[j0:j1, i0:i1]
+        soil[w] = np.maximum(soil[w], np.minimum(1.0, r + 0.9 - np.hypot(x[w] - cx, z[w] - cz) + wobble[w] * 0.4))
+    if ground is not None:                            # banks and cliff faces are bare
+        h = functools.partial(land.heights, ground.height)
+        steep = np.hypot(h(x + 0.5, z) - h(x - 0.5, z), h(x, z + 0.5) - h(x, z - 0.5)) > 0.45
+        soil[steep], earth[steep] = 1.0, np.maximum(earth[steep] * 0.4, 0.0)
+    soil = np.maximum(0.0, soil) * (1 - earth)
+    rgba = np.empty((size, size, 4), np.uint8)
+    rgba[..., :3], rgba[..., 3] = (earth * 255).astype(int)[..., None], (soil * 200).astype(int)
+    return size, size, rgba.tobytes()
 
 
 # ------------------------------------------------------------------------------------------ the level
@@ -530,6 +572,11 @@ def build(layout_path, work, edited=None):
     tiers.apply(layout)                                 # paint, wall tops and clutter to suit how well off it is
     import walled_edge
     walled_edge.close_in(layout)
+    import edge_check
+    rows, through = edge_check.report(layout)
+    if max(rows) > 1 or through:
+        print('EDGE CHECK FAILED: rows of buildings north/east/south/west %s, walls through walls %d.  Fix with: '
+              'python kit/edge_check.py --fix %s' % (rows, len(through), layout_path))
     import open_sea
     gone, faced = open_sea.apply(layout)
     if faced or gone:
@@ -560,9 +607,10 @@ def build(layout_path, work, edited=None):
     ground = land.Terrain(half, seed, [tuple(h) for h in layout.get('hills', [])], layout.get('peak', 46.0),
                           layout.get('channels', []), layout.get('plateaus', []),
                           layout.get('relief', []), layout.get('roads', []), layout.get('rough', 1.0))
-    if layout.get('sheer'):
+    if layout.get('sheer') or not ground.level():     # what is walked on is what is drawn; level ground is both anyway
         ground.use_drawn(1.0)
     lamp_posts.darken(layout)
+    road_joins.apply(layout)                          # turns of roads and paths meet, with no bare wedge
     placed = place_all(layout, ground, rng)
     posts, own_lamps = lamp_posts.add(layout, ground, placed)
     placed += posts
@@ -575,11 +623,14 @@ def build(layout_path, work, edited=None):
     meshes = land.ground_meshes(ground, textures)
     surfaces = [road_surface(ground, r, k) for k, r in
                 enumerate(layout.get('roads', []) + layout.get('paving', [])) if r.get('surface')]
+    cut = floors.one_layer(placed + surfaces)          # one surface only on the ground: nothing flickers
+    if cut:
+        print('ground: %d m2 of covered paving cut away' % cut)
     used = {t for p in placed for t, _, _ in p.meshes}
     used |= {t for p in surfaces for t, _, _ in p.meshes if layout.get('paving')}
     used |= set(textures.values()) | set(layout.get('blend_textures', BLEND)) | set(layout.get('hill_textures', HILLS))
     for texture in sorted(used & set(own_textures.MAKERS)):     # make_map copies these into the game
-        put(os.path.join(work, 'textures'), texture + '.tga', own_textures.MAKERS[texture]())
+        put(os.path.join(work, 'textures'), texture + '.tga', texture_cache.paint(texture))
     geom_records, buildings = records(placed + surfaces, meshes,
                                       land.forest(ground, seed) if layout.get('forest') else assets.geom.Piece())
 
@@ -616,6 +667,23 @@ def build(layout_path, work, edited=None):
         points = [(p[0], p[2], graph.normals[k], graph.number[k], graph.flags[k]) for k, p in enumerate(graph.pos)]
         links, floor = [list(n) for n in graph.links], graph.ground_count
         print('decks: %d, %d points on them, %d turn points up there' % (len(decks), len(points) - floor, graph.turns))
+    # The game never tests a stored link against the walls, so none may run through one.  Cut before anything is counted
+    # as reachable: what can only be got to through a wall is then left out, and never joined up again.
+    at = graph.pos if graph else [(p[0], ground.height(p[0], p[1]), p[1]) for p in points]
+    ways = graph.links if graph else links
+    stone = [tuple(r['shape'].verts[i] for i in face) for r in geom_records + unseen
+             if not (r['leaf'] or r['far'] or r.get('glass') or 'open' in r) for face in r['shape'].faces]
+    through = walk.wall_links(at, ways, stone, 0.0)
+    if not edited:
+        through |= walk.window_links(at, ways, [w for p in placed for w in p.panes])
+    for k, n in through:
+        if isinstance(ways[k], dict):
+            ways[k].pop(n, None)
+        elif n in ways[k]:
+            ways[k].remove(n)
+    if graph:
+        links = [list(n) for n in graph.links]
+    print('links through walls cut: %d' % len(through))
     ways, found = set(), set()                  # start in the main body of the walking grid, not on a point cut off
     for k in range(floor):                      # from it (a turn point pressed against a post can be)
         if k not in found:
@@ -700,6 +768,9 @@ def build(layout_path, work, edited=None):
     top = max([top] + [v[1] for r in geom_records if not r['far'] for v in r['shape'].verts[::7]])
     low = min(-4.0, min(ground.height(x, z) for x in range(-int(half), int(half) + 1, 4)
                         for z in range(-int(half), int(half) + 1, 4)))
+    if not edited:                                      # no face inside another, no corner twice: drawn and solid alike
+        import skins
+        skins.tidy(geom_records)
     entries = layout.get('lamps', []) + own_lamps
     lit = lamp_posts.lights(entries, geom_records, ground, lamp_posts.post_heads(placed))
     add_switches(geom_records, entries, lit)
@@ -710,7 +781,8 @@ def build(layout_path, work, edited=None):
           + 'NOCP m%d.mesh "EO9998GridEdge" coord=0.0 0.0 0.0\n' % (n + 1))
     reach = half + land.SKIRT + 20
     camera = half - 0.1 if layout.get('backdrop') else reach     # a walled town: the camera stays inside the wall
-    put(src, os.path.join('PhysicsGeom', 'm%d.mesh' % n), camera_box('EO9999CamBox', camera, low - 8, top + 30))
+    put(src, os.path.join('PhysicsGeom', 'm%d.mesh' % n), camera_box(
+        'EO9999CamBox', camera, low - 8, top + 30, min(camera, layout['deep'] / 2.0) if layout.get('deep') else None))
     put(src, os.path.join('PhysicsGeom', 'm%d.mesh' % (n + 1)), grid_marker('EO9998GridEdge', half + land.SKIRT + 20, low - 8))
 
     lamps = []
@@ -731,11 +803,8 @@ def build(layout_path, work, edited=None):
                          'walking grid coarser' % (name, len(points)))
     leaves = door_lines(geom_records)
     at = graph.pos if graph else [(p[0], ground.height(p[0], p[1]), p[1]) for p in points]
-    stone = [tuple(r['shape'].verts[i] for i in face) for r in geom_records + unseen
-             if not (r['leaf'] or r['far'] or r.get('glass') or 'open' in r) for face in r['shape'].faces]
-    through = walk.wall_links(at, graph.links if graph else links, stone, 0.0)      # short steps too
-    print('long links through doors or walls taken out: %d' % walk.shorten_at_doors(
-        at, graph.links if graph else links, leaves, start, also=through))
+    print('long links through doors taken out: %d' % walk.shorten_at_doors(
+        at, graph.links if graph else links, leaves, start))
     if graph:
         blockers = walk.door_links(graph.pos, graph.links, leaves)
     else:

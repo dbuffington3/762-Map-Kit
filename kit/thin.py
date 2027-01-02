@@ -12,6 +12,7 @@ import random
 
 import numpy as np
 
+import terrain as land
 import walk
 
 CELL = 0.15                 # the raster the straight walks are checked on
@@ -31,7 +32,7 @@ class Raster:
         self.n = n = int(2 * half / CELL) + 1
         axis = np.arange(n) * CELL - half
         coarse = np.arange(int(2 * half / 0.6) + 2) * 0.6 - half      # the ground, sampled and interpolated
-        rows = np.array([[world.height(float(x), float(z)) for z in coarse] for x in coarse])
+        rows = land.heights(world.height, np.repeat(coarse, len(coarse)), np.tile(coarse, len(coarse))).reshape(len(coarse), -1)
         across = np.array([np.interp(axis, coarse, row) for row in rows])
         self.height = np.array([np.interp(axis, coarse, col) for col in across.T], np.float32).T
         self.wide = np.zeros((n, n), bool)          # within 0.2 m of something solid
@@ -40,12 +41,13 @@ class Raster:
             r = s.reach() + 0.3
             i0, i1 = max(0, int((s.cx - r + half) / CELL)), min(n, int((s.cx + r + half) / CELL) + 2)
             j0, j1 = max(0, int((s.cz - r + half) / CELL)), min(n, int((s.cz + r + half) / CELL) + 2)
-            for i in range(i0, i1):
-                for j in range(j0, j1):
-                    h = self.height[i, j]
-                    if s.y1 > h + 0.45 and s.y0 < h + 1.7 and s.near(float(axis[i]), float(axis[j]), 0.2):
-                        self.wide[i, j] = True
-                        self.near[i, j] |= s.near(float(axis[i]), float(axis[j]), 0.02)
+            h = self.height[i0:i1, j0:j1]
+            c, si = math.cos(s.yaw), math.sin(s.yaw)
+            dx, dz = axis[i0:i1, None] - s.cx, axis[None, j0:j1] - s.cz
+            across_, along = np.abs(c * dx - si * dz), np.abs(si * dx + c * dz)
+            tall = (s.y1 > h + np.float32(0.45)) & (s.y0 < h + np.float32(1.7))
+            self.wide[i0:i1, j0:j1] |= tall & (across_ < s.hx + 0.2) & (along < s.hz + 0.2)
+            self.near[i0:i1, j0:j1] |= tall & (across_ < s.hx + 0.02) & (along < s.hz + 0.02)
         # ground too steep to walk: a step of more than 0.2 m in 0.25 m
         self.steep = np.zeros((n, n), bool)
         for axis_ in (0, 1):
@@ -80,6 +82,67 @@ class Raster:
                        - (first + (last - first) * k / n)) <= SAG for k in range(1, n))
 
 
+    def clears(self, a, ends, lengths):
+        """clear(a, b) for many b at once, as an array.  Same answers: the samples are cut the same way."""
+        out = np.zeros(len(ends), bool)
+        if not len(ends):
+            return out
+        b, lengths = np.array(ends, float), np.array(lengths, float)
+        many = np.maximum(2, (lengths / CELL).astype(int) + 1)
+        left = np.arange(len(b))
+        for stride in (8, 1):                       # every eighth sample first: most walks are blocked, and soon seen to be
+            m = many[left]
+            count = (m + stride - 1) // stride
+            at = np.cumsum(count) - count
+            k = (np.arange(count.sum()) - np.repeat(at, count)) * stride
+            own = np.repeat(left, count)
+            last = np.repeat(m, count) - 1
+            t = k * (1.0 / last)
+            t[k == last] = 1.0
+            i = np.clip(((a[0] + (b[own, 0] - a[0]) * t + self.half) / CELL + 0.5).astype(int), 0, self.n - 1)
+            j = np.clip(((a[1] + (b[own, 1] - a[1]) * t + self.half) / CELL + 0.5).astype(int), 0, self.n - 1)
+            tips = np.minimum(t, 1 - t) * lengths[own] < 0.6
+            bad = np.where(tips, self.near[i, j], self.wide[i, j]) | self.steep[i, j]
+            if stride == 1:
+                h = self.height[i, j]
+                first, final = h[at], h[at + count - 1]
+                bad |= np.abs(h - (np.repeat(first, count) + np.repeat(final - first, count) * t)) >= 0.4
+            left = left[~np.logical_or.reduceat(bad, at)]
+            if not len(left):
+                return out
+        if not hasattr(self.world.height, 'many'):
+            for k in left:
+                p = ends[k]
+                out[k] = not self.world.steep(a, p) and self._level(a, p, float(lengths[k]))
+            return out
+        for size, flat in ((0.25, False), (0.4, True)):         # World.steep, then how far the ground sags
+            n = np.maximum(1, (lengths[left] / size).astype(int))
+            count = n + 1
+            at = np.cumsum(count) - count
+            k = np.arange(count.sum()) - np.repeat(at, count)
+            own, n_ = np.repeat(left, count), np.repeat(n, count)
+            h = self.world.height.many(a[0] + (b[own, 0] - a[0]) * k / n_, a[1] + (b[own, 1] - a[1]) * k / n_)
+            if flat:
+                first, final = h[at], self.world.height.many(b[left, 0], b[left, 1])
+                bad = np.abs(h - (np.repeat(first, count) + np.repeat(final - first, count) * k / n_)) > SAG
+                bad[at] = bad[at + count - 1] = False
+            else:
+                bad = np.zeros(len(h), bool)
+                bad[1:] = np.abs(h[1:] - h[:-1]) > 0.2
+                bad[at] = False
+            left = left[~np.logical_or.reduceat(bad, at)]
+            if not len(left):
+                return out
+        out[left] = True
+        return out
+
+    def _level(self, a, b, length):
+        n = max(1, int(length / 0.4))
+        first, last = self.world.height(*a), self.world.height(*b)
+        return all(abs(self.world.height(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n)
+                       - (first + (last - first) * k / n)) <= SAG for k in range(1, n))
+
+
 class Buckets:
     def __init__(self, size):
         self.size, self.cells = size, collections.defaultdict(list)
@@ -93,15 +156,21 @@ class Buckets:
                 yield from self.cells.get((i, j), ())
 
 
-def walks(where, links, start, limit):
-    """Shortest walking distance from start to every point within limit, and the way there."""
+def walks(roads, start, limit, want=None):
+    """Shortest walking distance from start to every point within limit, and the way there.  roads: for each point,
+    {neighbour: metres}.  want: points to stop after, once all of them have been got to."""
     best, came, todo = {start: 0.0}, {}, [(0.0, start)]
+    left = None if want is None else set(want)
     while todo:
         d, k = heapq.heappop(todo)
         if d > best[k]:
             continue
-        for j in links[k]:
-            e = d + math.dist(where[k], where[j])
+        if left is not None:
+            left.discard(k)
+            if not left:
+                break
+        for j, far in roads[k].items():
+            e = d + far
             if e <= limit and e < best.get(j, limit + 1):
                 best[j], came[j] = e, k
                 heapq.heappush(todo, (e, j))
@@ -112,12 +181,17 @@ def restore_shortcuts(where, links, near, raster):
     """Wherever a short walk on the dense grid became a long way round, put that walk back, in as few links as
     its straight stretches allow."""
     mended = 0
+
+    def lengths(links):
+        return {k: {j: math.dist(where[k], where[j]) for j in links[k]} for k in links}
+    dense_roads, roads = lengths(dict(enumerate(links))), lengths(near)
     for k in sorted(near):
-        dense, came = walks(where, links, k, LOCAL)
+        dense, came = walks(dense_roads, k, LOCAL)
+        wanted = sorted((j for j in dense if j in near and j != k), key=dense.get, reverse=True)
         sparse = None
-        for j in sorted((j for j in dense if j in near and j != k), key=dense.get, reverse=True):
+        for j in wanted:
             if sparse is None:
-                sparse = walks(where, near, k, LOCAL * DETOUR + 2)[0]
+                sparse = walks(roads, k, LOCAL * DETOUR + 2, wanted)[0]
             if sparse.get(j, 1e9) <= dense[j] * DETOUR + 2:
                 continue
             route = [j]
@@ -128,8 +202,11 @@ def restore_shortcuts(where, links, near, raster):
             while i < len(route) - 1:
                 far = next((f for f in range(len(route) - 1, i + 1, -1)
                             if raster.clear(where[route[i]], where[route[f]])), i + 1)
-                near.setdefault(route[i], set()).add(route[far])
-                near.setdefault(route[far], set()).add(route[i])
+                a, b = route[i], route[far]
+                near.setdefault(a, set()).add(b)
+                near.setdefault(b, set()).add(a)
+                roads.setdefault(a, {})[b] = math.dist(where[a], where[b])
+                roads.setdefault(b, {})[a] = math.dist(where[b], where[a])
                 i = far
             mended += 1
             sparse = None
@@ -166,9 +243,8 @@ def thin(points, links, world, half, doors, seed=1):
         if any(abs(raster.at(where[k]) - raster.at(where[j])) > 0.2 for j in links[k]) and spaced(k, SLOPE):
             keep(k)
     for k in order:                                 # the open: keep one wherever none is in sight
-        seen = any(math.dist(where[k], where[j]) <= OPEN and raster.clear(where[k], where[j])
-                   for j in buckets.near(*where[k], OPEN))
-        if not seen:
+        others = [(d, where[j]) for j in buckets.near(*where[k], OPEN) if (d := math.dist(where[k], where[j])) <= OPEN]
+        if not raster.clears(where[k], [p for d, p in others], [d for d, p in others]).any():
             keep(k)
 
     near = {k: set() for k in kept}
@@ -179,16 +255,19 @@ def thin(points, links, world, half, doors, seed=1):
 
     for k in kept:
         others = sorted((math.dist(where[k], where[j]), j) for j in buckets.near(*where[k], REACH) if j != k)
+        far_off = {j: d for d, j in others}
         others = [j for d, j in others if d <= REACH]
         close, far = others[:60], others[60:]
         rng.shuffle(far)
         got = 0
         for many, some in ((MANY * 2 // 3, close), (MANY, far)):     # near neighbours, then some far ones
-            for j in some:
+            for at in range(0, len(some), 96):
                 if got >= many:
                     break
-                if raster.clear(where[k], where[j]):
-                    join(k, j)
+                part = some[at:at + 96]
+                good = raster.clears(where[k], [where[j] for j in part], [far_off[j] for j in part])
+                for n in np.nonzero(good)[0][:many - got]:
+                    join(k, part[n])
                     got += 1
 
     # join up any part left on its own, by way of the dense grid

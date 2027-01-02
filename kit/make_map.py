@@ -325,8 +325,11 @@ def main():
             files['Media.pack/' + name + suffix] = data                  # what -levelview loads
         for path in glob.glob(os.path.join(glob.escape(work), 'media', name, '*')):
             files['Data/Media/%s/%s' % (name, os.path.basename(path))] = read(path)
+        import texpack
+        pack_them, ours = texpack.wanted(layout), texpack.installed(args.game)
         for path in glob.glob(os.path.join(glob.escape(work), 'textures', '*')):   # a ported level's own textures
-            files['Data/Media/%s' % os.path.basename(path)] = read(path)
+            rel, data = texpack.for_game('Data/Media/%s' % os.path.basename(path), read(path), args.game, pack_them, ours)
+            files[rel] = data
         for box in {i['options']['box'].upper() for i in layout.get('place', [])
                     if i['asset'] == 'stash_crate' and i.get('options', {}).get('box')}:      # empty to start with
             files['Data/SHOPINI/%s.INI' % box] = b'Name  "Crate"\r\nType  1 \r\nEND\r\n'

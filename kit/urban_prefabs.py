@@ -120,18 +120,46 @@ def _sign(p, n, x, z, y, name, width=3.2, level=1):
 
 def _wall(p, axis, at, a, b, openings, high, skin, base=0.0, level=1, scale=(3.0, 3.0)):
     """A wall along x (axis 0) or z (axis 2) at `at`, from a to b; openings (from, to, bottom, top)."""
-    def part(p0, p1, y0, y1):
+    def part(p0, p1, y0, y1, lid=True):
         if p1 - p0 < 0.02 or y1 - y0 < 0.02:
             return
         r = (p0, at - THICK / 2, p1, at + THICK / 2) if axis == 0 else (at - THICK / 2, p0, at + THICK / 2, p1)
-        _box(p, *r, base + y0, base + y1, skin, level=level, base=base, scale=scale)
+        _box(p, *r, base + y0, base + y1, skin, level=level, base=base, scale=scale, lid=lid)
     start = a
     for o0, o1, bottom, top in sorted(openings):
         part(start, o0, 0, high)
-        part(o0, o1, 0, bottom)
+        part(o0, o1, 0, bottom, lid=False)                  # a window sill: no flat top (see _sill_top)
+        if bottom > 0.02 and o1 - o0 >= 0.02:
+            _sill_top(p, axis, at, o0, o1, base + bottom, THICK, T('concrete_plain'), level)
         part(o0, o1, top, high)
         start = o1
     part(start, b, 0, high)
+
+
+def _sill_top(p, axis, at, a, b, y, thick, tex, level):
+    """A ridged cap on the wall under a window, steeper than 45 degrees.  A level top there is floor to the game,
+    which walks a man up onto a waist-high sill and through the opening (kit/window_check.py)."""
+    half, ridge = thick / 2, y + thick * 0.6
+    point = lambda u, v, h: (u, h, at + v) if axis == 0 else (at + v, h, u)
+    for side in (-1, 1):
+        q = [point(a, side * half, y), point(b, side * half, y), point(b, 0.0, ridge), point(a, 0.0, ridge)]
+        facing = (0, half, side * (ridge - y)) if axis == 0 else (side * (ridge - y), half, 0)
+        p.mesh(tex, level, 'solid').poly(q, [(0, 0), ((b - a) / 2, 0), ((b - a) / 2, 0.1), (0, 0.1)], facing)
+
+
+def _ledge(p, axis, face, out, c, width, y):
+    """The sill that juts out below a window: its top falls away from the wall, too steep to stand on."""
+    way = out[0] if axis == 2 else out[1]
+    far, a, b = face + 0.06 * way, c - width / 2 - 0.1, c + width / 2 + 0.1
+    point = lambda u, v, h: (u, h, v) if axis == 0 else (v, h, u)
+    front = (0, 0, way) if axis == 0 else (way, 0, 0)
+    slope = (0, 0.06, way * 0.1) if axis == 0 else (way * 0.1, 0.06, 0)
+    mesh, uv = p.mesh(T('concrete_plain'), 1, 'trim'), [(0, 0), (width / 2, 0), (width / 2, 0.1), (0, 0.1)]
+    mesh.poly([point(a, far, y), point(b, far, y), point(b, face, y + 0.1), point(a, face, y + 0.1)], uv, slope)
+    mesh.poly([point(a, far, y - 0.03), point(b, far, y - 0.03), point(b, far, y), point(a, far, y)], uv, front)
+    under = (0, -0.06, way * 0.09) if axis == 0 else (way * 0.09, -0.06, 0)          # sloped too: no level face
+    mesh.poly([point(a, face, y - 0.12), point(b, face, y - 0.12), point(b, far, y - 0.03), point(a, far, y - 0.03)],
+              uv, under)
 
 
 def _sides(x0, z0, x1, z1):
@@ -164,7 +192,7 @@ def _shell(p, rect, openings, skin, high=STOREY, shutter=None, scale=(3.0, 3.0),
                 p.panes.append(((a_, 0.0, at) if axis == 0 else (at, 0.0, a_),
                                 (b_, 0.0, at) if axis == 0 else (at, 0.0, b_), sill, head, 1))
                 _lintel(p, axis, face, out, c, width, head)
-                _lintel(p, axis, face, out, c, width, sill - 0.1)
+                _ledge(p, axis, face, out, c, width, sill - 0.1)
                 if shutter:
                     for k in (-1, 1):
                         off = k * (width / 2 + 0.27)
@@ -331,8 +359,9 @@ def _flight(p, x, z_foot, rise, width=1.2, outer=1):
 ACCESS_WIDE = 1.35          # how far a roof stair sticks out from the right-hand wall
 
 
-def _roof_access(p, rect, high):
-    """An outside stair up the right-hand (+x) side to a flat roof: flight, landing, roof deck and parapet gap."""
+def _roof_access(p, rect, high, onward=False):
+    """An outside stair up the right-hand (+x) side to a flat roof: flight, landing, roof deck and parapet gap.
+    onward: no rail on the far side of the landing, for a plank that goes on from there."""
     x0, z0, x1, z1 = rect
     if z1 - z0 < math.ceil(high / 0.2) * 0.3 + 2.4:
         raise ValueError('a roof stair needs %.1f m of side wall' % (math.ceil(high / 0.2) * 0.3 + 2.4))
@@ -341,7 +370,7 @@ def _roof_access(p, rect, high):
     zc = top - 0.7
     _trim(p, x1, top - 1.4, x1 + 1.3, top, high - 0.16, high, T('concrete_stained'), bottom=True)
     _trim(p, x1 + 1.16, top - 1.38, x1 + 1.28, top - 1.26, 0, high - 0.16, T('concrete_plain'), solid=True)
-    for q in ([(x1 + 1.28, top - 1.4), (x1 + 1.28, top)], [(x1, top - 1.4), (x1 + 1.28, top - 1.4)]):
+    for q in ([(x1 + 1.28, top - 1.4), (x1 + 1.28, top)], [(x1, top - 1.4), (x1 + 1.28, top - 1.4)])[onward:]:
         (ax, az), (bx, bz) = q
         _quad(p, [(ax, high, az), (bx, high, bz), (bx, high + 0.95, bz), (ax, high + 0.95, az)],
               [(0, 1), (1, 1), (1, 0.7), (0, 0.7)], T('concrete_stained'))

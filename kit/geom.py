@@ -13,9 +13,9 @@ class Mesh:
 
     def poly(self, points, uvs, facing):
         """A flat polygon (fan), wound so that it looks towards `facing`."""
-        a, b, c = (np.array(points[k], float) for k in (0, 1, 2))
-        flip = np.dot(np.cross(b - a, c - a), facing) < 0
-        if flip:
+        (ax, ay, az), (bx, by, bz), (cx, cy, cz) = points[0], points[1], points[2]
+        ux, uy, uz, vx, vy, vz = bx - ax, by - ay, bz - az, cx - ax, cy - ay, cz - az
+        if (uy * vz - uz * vy) * facing[0] + (uz * vx - ux * vz) * facing[1] + (ux * vy - uy * vx) * facing[2] < 0:
             points, uvs = points[::-1], uvs[::-1]
         n = len(self.verts)
         self.verts += [tuple(map(float, p)) for p in points]
@@ -69,7 +69,8 @@ class Piece:
     def block(self, x0, z0, x1, z1, y0, y1, yaw=0.0):
         self.solids.append(Solid((x0 + x1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (z1 - z0) / 2, y0, y1, yaw))
 
-    def box(self, x0, z0, x1, z1, y0, y1, texture, scale=(2.5, 2.5), top=None, level=1, solid=True, bottom=False):
+    def box(self, x0, z0, x1, z1, y0, y1, texture, scale=(2.5, 2.5), top=None, level=1, solid=True, bottom=False,
+            lid=True):
         su, sv = scale
         m = self.mesh(texture, level)
         for axis, at, sign in ((0, x0, -1), (0, x1, 1), (2, z0, -1), (2, z1, 1)):
@@ -79,7 +80,7 @@ class Piece:
             facing = [0, 0, 0]
             facing[axis] = sign
             m.poly(q, [((p[2] if axis == 0 else p[0]) / su, -(p[1] - y0) / sv) for p in q], facing)
-        for y, sign, wanted in ((y1, 1, True), (y0, -1, bottom)):
+        for y, sign, wanted in ((y1, 1, lid), (y0, -1, bottom)):
             if wanted:
                 q = [(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)]
                 self.mesh(top or texture, level).poly(q, [(p[0] / su, p[2] / su) for p in q], (0, sign, 0))

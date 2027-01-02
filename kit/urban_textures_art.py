@@ -12,6 +12,8 @@ ones: they need the drawn record to carry Transparent (and ONEBIT for "cut").
 import numpy as np
 
 import urban_textures as ut
+import sys
+
 import urban_textures_paint as pt
 from urban_textures import _add, _age, _mix, _rect, _solid, _streaks, _tga, _rising_damp, _timber
 from urban_textures_paint import mask01, spec
@@ -55,7 +57,8 @@ def cell_uv(key, n):
 
 # the sheet holds 128: the first sixteen are the ones above, the rest are drawn from the pool of invented businesses
 import urban_sign_names
-SIGNS = list(SIGNS[:16])
+MORE_SIGNS = tuple(getattr(sys.modules.get('urban_names'), 'MORE_SIGNS', ()))     # your own beyond the sixteen
+SIGNS = list(SIGNS[:16]) + list(MORE_SIGNS)
 SIGNS += urban_sign_names.extras(SIGNS, 128 - len(SIGNS))
 
 
@@ -65,6 +68,11 @@ def sign_uv(name):
         name = SIGNS[sum(name.encode('utf-8')) % len(SIGNS)]
     return cell_uv('signs', SIGNS.index(name))
 
+
+# --- a story's own names stay out of the public layouts ---------------------------------------------------------
+MAP = None                          # the layout being built (urban_build.py)
+# {(layout name, sign the layout asks for): sign painted}, from your own urban_names.py
+ALIASES = getattr(sys.modules.get('urban_names'), 'ALIASES', {})
 
 # --- one sign, one place -----------------------------------------------------------------------------------------
 _used = {}                                   # sign -> how many pieces of this map carry it
@@ -84,6 +92,9 @@ def map_sign(piece, name):
         from urban_names import RESERVED      # a story's own names: never swapped, never handed to another house
     except ImportError:
         RESERVED = ()
+    if name in RESERVED:
+        return name
+    name = ALIASES.get((MAP, name), name)
     if name in RESERVED:
         return name
     memo = piece.__dict__.setdefault('signs_given', {})

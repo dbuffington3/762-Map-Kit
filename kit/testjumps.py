@@ -27,7 +27,7 @@ ITEM = {'id': 'MkTestMenu', 'name': '[TEST] Map menu', 'like': 'secret_map', 'us
 def _go(module, key, name, place):
     """Lines that move the squad to the map `name` once the window has closed."""
     step = module.phrase('TestJumps::%s' % key, ['SetMayExitFromSector(1);']
-                         + safehouse._move(module.towns[name], place)).split(':')[0] + ']'
+                         + safehouse._move(module.squares.get(name) or module.towns[name], place)).split(':')[0] + ']'
     return ['on_event^(-%d, (event_id("T0") + 1), call %s(), 0);' % (module.event_id(), step)]
 
 

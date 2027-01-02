@@ -31,9 +31,16 @@ tick = block('if ((%s == 1))' % s.Done, ['exit;']) + [s.later(1, 'Tick')] + chec
 s.write('Tick', tick, log=False)
 ```
 
-`write(name, lines, ints=, objs=)` declares how many `local_int[]` and `local_obj[]` the lines use. Steps run by a
-timer are reported to have no such temporary variables (not confirmed): keep their values on your own object. The
-story-town example's watcher step does use `local_int`, and it has not been run.
+`write(name, lines, ints=, objs=)` declares how many `local_int[]` and `local_obj[]` the lines use, at most 31 and 7. Steps
+run by a timer have them too. They do not start at 0: set each before you read it.
+
+**In the script text the number of integers goes in the field called `strs`:** `[locals: ints=0, strs=3, objs=1]` makes
+`local_int[0]` to `[2]` and one `local_obj`. The compiler's two names are swapped; the game reads them so, and all the steps
+it ships fit. With the count in `ints`, every `local_int` is one and the same number and the log in `<game>/Log` fills with
+`Local variable ID is out of range` **[game]**. The kit's writers do it right (`quest.locals_header`).
+
+To send a man somewhere use `GoToPlace(who.LocalIDList.get(1), "place")`. He goes when he has nothing else to do, so it never
+breaks off a fight. He keeps one such order; a new one replaces it. Give it again every few seconds if it matters.
 
 Useful tests the game's scripts use: `GetDistanceFromMonster(a.LocalID, b) < 30`, `CanSee(a.LocalID, b) == 1`,
 `who.Live == 1`, `who.Loaded == 1` (on the map now), `squad.LocalIDList.get(1)` (its first member).
@@ -53,10 +60,14 @@ In `on_event^(-N, condition, action, 0)` the number `N` is not just a name (read
 So use only **multiples of 4** for a one-shot (`module.event_id()` does), unique in the module. A repeating timer
 whose action also sets the timer again doubles the number of copies every second: the game slows to a crawl and any
 window it opens comes back for ever. Pending timers are stored in save games, so test a timer fix with a new game.
-`T1` counts seconds of game time and stops while the game is paused; `T2` game hours; `T0` real seconds; `T3` every
+`T1` counts seconds of game time and stops while the game is paused or a menu is open (never delay hostility with it); `T2` game hours; `T0` real seconds; `T3` every
 frame. Besides `event_id("T1") + seconds`, a condition can be a named event, such as
 `"Killed finally " + who.ININame`, `"Sector loading finished " + sector.Name` or `who.ININame + " reached " + place`.
 **[shipped]** How `T1` behaves under time compression is **[unknown]**.
+
+A step that sets a timer for **itself** must use the number it will really get: `module.fixed.get(title)` if an earlier
+install had it, else the next free one. Taking the next free one always made the strolls of every map call a step of
+another quest.
 
 ### Adding to a script that has saves
 

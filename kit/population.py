@@ -15,15 +15,42 @@ Besides the guards, the sector file gets named places that no script uses yet: m
 and mk_pop_rein_* (where more men come on).
 
 Reinforcements: the first time a whole guard post or patrol of a map is killed, more men of the same faction come on at
-its mk_pop_rein_* places twenty seconds later, turn on the player and march to where the post stood.  Once a game for
-each map.  They bring the map's combatants up to "reinforce" (per map; default one and a half times the garrison, never
+its mk_pop_rein_* places twenty seconds later, turn on the player and march to where the post stood; but only if a
+living guard saw the man fall or heard the player's squad.  Once a game for each map.  They bring the map's combatants up to "reinforce" (per map; default one and a half times the garrison, never
 under 12 or over 30; 0: none).
+
+Fixed garrisons: a layout with a "garrison" key says where every guard of the map stands, and which of them a small
+squad meets.  The map's "guards", "patrols" and "reinforce" of the data file are then not used:
+
+    "garrison": {"posts": [{"at": [x, z], "set": "small" | "large" | "rein", "men": n,   (layout metres)
+                            "role": "marksman" | "machinegunner" | "rifle" (default: any faction weapon),
+                            "lane": metres he must see and shoot (raises his EyeSight), "look": [x, z],
+                            "up": metres above the ground, for a man on an upper floor,
+                            "squad": name of his squad (default: posts of one set within SQUAD_GAP of each other),
+                            "stay": "ambush" for a man outdoors who waits instead of hunting,
+                            "strongpoint": name of the one house he defends from inside}],
+                 "hunt": {any of the numbers of HUNT}, "strongpoints_most": n (default 2; 3 with "style": "close")}
+
+Each squad has an alert of its own.  When one of its men hears a loud shot, or sees a guard fall, two of its riflemen go
+to look.  A silent kill that nobody sees alerts nobody.  From the first alarm on the squads leave their posts one after
+another and hunt the player over the whole map, along places named mk_pop_hunt_*; gunners, marksmen, ambushers and the
+men of a strongpoint stay until few are left or nothing has happened for long, and then come out too (alert_steps).
+
+Every post must have a way to it and back on foot, and be outdoors unless it belongs to a strongpoint: the build stops
+at a layout's post that fails this, and the automatic garrisons only use walking points that pass (check_posts).
+
+"small" posts stand from New Game on.  The first time the squad walks in, its size is counted once: with 4 or more
+(the player and 3 in the team) the "large" posts come on too, and the "rein" posts arrive as reinforcements once a man is lost and the alarm raised.
+With 1 to 3 neither ever comes.  A faction's "roles" give what each role carries:
+{"marksman": {"weapon": .., "magazine": .., "scope": ..}, "machinegunner": {..}, "rifle": {..}}.  A map with
+"hostile": true in the data file has its guards as enemies before the map is shown, though unaware of the squad.
 
 Guards are neutral.  They turn hostile the way the game's own guards do: when the player attacks one, or when their
 side is already hostile to the player.  The data file:
 
     {"factions": {<key>: {"side": "government" | "rebels" | "palinero" | "own", "name": <guard's name>,
                           "models": [..], "weapons": [[weapon, magazine or null], ..],
+                          "loadout": <a table of loadouts.py; then "weapons" is not used.  A map may have its own>,
                           "lines": [<what they say>, ..]}},
      "types":    {<key>: {"civilians": n, "posts": n, "patrol": n, "spread": <share of the map size, default 0.45>}},
      "civilians": {"people": [[name, model], ..], "lines": [..]},
@@ -46,6 +73,7 @@ People are script objects made at New Game.  Run this again after rebuilding a m
 file afresh), and start a New Game after changing the data.
 """
 import collections
+import heapq
 import json
 import math
 import os
@@ -57,6 +85,7 @@ import zipfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import azp
 import inventory as inv
+import loadouts
 import places as sectorfile
 import quest
 from make_map import Installed
@@ -69,12 +98,38 @@ MOST_PER_MAP = 60
 MOST_GUARDS = 30
 MOST_CIVILIANS = 36
 FEWEST_FIGHTERS, MOST_FIGHTERS = 12, 30     # a map's garrison and reinforcements together
+# the same for a layout with a fixed garrison: each of its two sets, reinforcements included
+FEWEST_IN_SET, MOST_IN_SET, MOST_IN_GARRISON = 8, 40, 40
+LARGE_TEAM = 3                      # team members beside the player from which the large set comes (4 or more in all)
+ROLE_SKILLS = {'marksman': {'SNP': 60, 'SHT': 60}, 'machinegunner': {'HWP': 60, 'SHT': 60}, 'rifle': {}}
 MOST_SQUADS = 800                   # all maps together: New Game loaded with 802 and failed with 1060
 TOWN_GROUP = 30                     # townspeople in one group, the game's own largest (Sagrada)
 REIN_SQUAD = 3                      # men in one squad of reinforcements
 REIN_DELAY = 20                     # seconds of play from the first post lost to the newcomers
+# fixed garrisons: who belongs together, and what makes a squad act
+SQUAD_GAP = 15.0                    # metres from a man to the nearest mate of his squad, at most
+LISTEN = 2                          # seconds between two looks at who heard what; the game forgets a sound after 3
+LOUD_BEYOND = 40                    # a sound of the player's squad heard from further off than this was an unsilenced
+                                    # shot: running carries 35 m, reloading 15, a silenced shot 10, a loud one 200
+SEEN_FALLING = 60                   # metres within which a man looking that way notices a comrade fall
+TOLD = 25                           # metres a man's shout carries to his mates; further off they must see him
+SENT = 2                            # men a squad sends; the others, machine gunners and marksmen stay
+ALERT_LASTS = 45                    # seconds before the same squad is sent anywhere again
+# the hunt after an alarm; a layout's "garrison": {"hunt": {..}} changes any of these.  Seconds of play, and metres
+HUNT = {'first': 6,                 # from the alarm to the first squad leaving its post
+        'stage': 18,                # between one squad and the next
+        'again': 6,                 # between two rounds of orders
+        'leg': 24,                  # before a man is given another place to look at
+        'quiet': 60,                # without noticing the player, and they comb the whole map
+        'come_out': 180,            # without noticing him, and those who hold a place come out too
+        'last': 4,                  # men left alive when all of them come out, and go to the player
+        'spot': 35}                 # a man who sees the player from no further off than this raises the alarm
+WAYS = 6                            # sides from which a place is approached
+HUNT_POINTS = 30                    # hunting points of a map, at most
+HUNT_APART = 20.0                   # metres between two of them, at least
 BATTLE = ('GuardPlace', 'SniperPlace', 'MachinegunnerPlace', 'CommanderPlace', 'DefendPlace', 'SkirmishPlace')
 # buildings of the layout worth a guard on the door
+HOUSES = ('fit_hall', 'longhouse', 'block_house', 'house')     # buildings of a layout that are walked into
 PUBLIC = ('civic_hall', 'fit_church', 'market_hall', 'shed_hall', 'hangar')
 OFFICIAL = ('PALACIO', 'MUNICIPIO', 'BANCO', 'HOTEL', 'COMISARIA', 'CUARTEL', 'HOSPITAL')
 CHECKPOINTS = ('boom_barrier', 'sandbags', 'barricade', 'watch_tower', 'watchtower', 'block_house')
@@ -90,7 +145,10 @@ STROLL = (25.0, 70.0)               # metres from one end of a stroll to the oth
 
 # side: (script object of the game's side, guard class)
 SIDES = {'government': ('Object[5]', 'Object[22]'), 'rebels': ('Object[6]', 'Object[23]'),
-         'palinero': ('Object[8]', 'Object[25]'), 'own': (None, 'Object[24]')}
+         'palinero': ('Object[8]', 'Object[25]'), 'own': (None, 'Object[24]'),
+         # the game's bandit side and its bandit squad class.  That side has no enemies of its own, so a bandit garrison
+         # also needs "hostile" on its map, and its squads are made friends or they are only neutral to each other
+         'bandits': ('Object[10]', 'Object[507]')}
 CIVILIAN = 'Object[546]'            # the game's own townspeople
 NEUTRAL_SIDE = 'Object[4]'          # the class of every side
 FIRST_OWNER = 11                    # numbers for sides of our own (the game uses 0 to 6)
@@ -176,6 +234,7 @@ def pick_spots(game, layout, sector_text, plan):
     if not entries:
         raise SystemExit('%s: its sector file has no entry place' % name)
     points, links, doors = walking(game, name)
+    buildings = buildings_of(game, name)
 
     seen = set()                                    # the biggest piece of the map a squad entry opens onto
     for e in entries:
@@ -229,7 +288,12 @@ def pick_spots(game, layout, sector_text, plan):
         used.append((p[0], p[1]))
         return (p[0], p[2], p[1]), (look[0], p[2], look[1])
 
-    posts, routes, extra = garrison(layout, items, plan, points, links, doors, seen, good, entries, used, middle)
+    if layout.get('garrison'):
+        where = []
+        posts, routes, extra = fixed_garrison(layout, points, doors, seen, used, buildings, where)
+        check_posts(layout, points, links, entries, buildings, where)
+    else:
+        posts, routes, extra = garrison(layout, items, plan, points, links, doors, seen, good, entries, used, middle, buildings)
 
     civilians = []
     near = [p for p in good if math.hypot(p[0] - middle[0], p[1] - middle[1]) <= reach] or good
@@ -256,7 +320,12 @@ def pick_spots(game, layout, sector_text, plan):
             if wanted and len(civilians) < plan['civilians'] and apart(c, 2.5):
                 stand(c)
                 wanted -= 1
-    return posts, civilians, routes, {'points': points, 'seen': seen, 'doors': doors, 'good': good, 'extra': extra,
+    hunt = None
+    if layout.get('garrison'):
+        busy = used + [(i['pos'][0], i['pos'][2]) for i in named]
+        hunt = hunting(layout, points, links, seen, doors, buildings, busy, where, garrison_squads(layout))
+        extra += [(p[0], p[1:], (middle[0], p[2], middle[1]), 3.0) for p in hunt['points']]
+    return posts, civilians, routes, {'hunt': hunt, 'points': points, 'seen': seen, 'doors': doors, 'good': good, 'extra': extra,
                                      'named': [(i['pos'][0], i['pos'][2]) for i in named if i.get('name') != 'entry']}
 
 
@@ -320,14 +389,19 @@ def crossroads(layout):
     return out
 
 
-def garrison(layout, items, plan, points, links, doors, seen, good, entries, used, middle):
+def garrison(layout, items, plan, points, links, doors, seen, good, entries, used, middle, buildings):
     """(posts, routes, extra places).  Every position is a walking point of the piece the squad's entries open onto,
-    so it is inside no wall and can be walked to.  `used` is filled with what was taken."""
+    so it is inside no wall and can be walked to, and back from, and it is outdoors: nobody has to be looked for in a
+    house.  `used` is filled with what was taken."""
     wanted = plan['guards']
     clear = plan.get('clear', 8.0)
     half = layout.get('size', 96) / 2 - 6
     ks = [k for k in sorted(seen) if k not in doors and abs(points[k][0] - CENTRE[0]) <= half
-          and abs(points[k][2] - CENTRE[1]) <= half]
+          and abs(points[k][2] - CENTRE[1]) <= half and buildings[k] <= 0]
+    home = [min(range(len(points)), key=lambda k: math.dist(points[k][:3], e)) for e in entries]
+    back = set().union(*(both_ways(links, k) for k in home))
+    ks = [k for k in ks if k in back]
+    open_air = {(points[k][0], points[k][2], points[k][1]) for k in ks}
     index = Grid([(points[k][0], points[k][2], k) for k in ks])
     everywhere = Grid([(points[k][0], points[k][2], points[k][1]) for k in seen])
     doorways = Grid([(points[k][0], points[k][2]) for k in doors])
@@ -349,6 +423,10 @@ def garrison(layout, items, plan, points, links, doors, seen, good, entries, use
     def height(k):
         x, y, z = points[k][:3]
         return y - min(p[2] for p in everywhere.near(x, z, 7.0))
+    good = [p for p in good if p[:3] in open_air]
+    if len(good) < 50:                              # the map's thin grid outdoors was no "good" ground: take it anyway
+        good += [(points[k][0], points[k][2], points[k][1], 0) for k in ks
+                 if not points[k][3] and len(links[k]) >= 4 and height(k) <= 1.0]
 
     def free(k, apart, door=1.5, raised=False):
         x, z = points[k][0], points[k][2]
@@ -544,6 +622,256 @@ def garrison(layout, items, plan, points, links, doors, seen, good, entries, use
     return posts, routes, extra
 
 
+def fixed_garrison(layout, points, doors, seen, used, buildings, where):
+    """The layout's own posts, each on the walking point nearest to where it says.  Posts are (position, look at, men,
+    why, the post as written); reinforcement posts are places only, returned with the extra places.
+    `where` is filled with (the post as written, its walking point)."""
+    posts, extra, taken = [], [], set()
+    entries = layout.get('entries') or [layout.get('start', [0, 0])]
+    ks = [k for k in sorted(seen) if k not in doors]
+    number = 0
+    for spec in layout['garrison']['posts']:
+        x, z = spec['at'][0] + CENTRE[0], spec['at'][1] + CENTRE[1]
+        near = [k for k in ks if k not in taken and math.hypot(points[k][0] - x, points[k][2] - z) <= 2.5]
+        if near and spec.get('up'):                 # the floor is the one under the post, not a ditch beside it
+            floor = min(points[k][1] for k in near)
+            near = [k for k in near if points[k][1] >= floor + spec['up'] - 0.8]
+        if not spec.get('strongpoint'):             # not on the other side of a wall
+            near = [k for k in near if not buildings[k]] or near
+        if not near:
+            raise SystemExit('%s: no free walking point within 2.5 m of the garrison post at %s%s'
+                             % (layout['name'], spec['at'], ', %g m up' % spec['up'] if spec.get('up') else ''))
+        k = min(near, key=lambda k: (round(math.hypot(points[k][0] - x, points[k][2] - z), 1), points[k][1], k))
+        taken.add(k)
+        where.append((spec, k))
+        px, py, pz = points[k][:3]
+        used.append((px, pz))
+        if spec.get('look'):
+            lx, lz = spec['look'][0] + CENTRE[0], spec['look'][1] + CENTRE[1]
+        else:
+            lx, lz = min(((e[0] + CENTRE[0], e[1] + CENTRE[1]) for e in entries),
+                         key=lambda e: math.hypot(e[0] - px, e[1] - pz))
+        if spec['set'] == 'rein':
+            number += 1
+            extra.append(('%s_rein_%02d' % (PREFIX, number), (px, py, pz), (lx, py, lz), 4.0))
+        elif spec['set'] in ('small', 'large'):
+            posts.append(((px, py, pz), (lx, py, lz), int(spec.get('men', 1)), spec['set'], spec))
+        else:
+            raise SystemExit('%s: a garrison post\'s "set" is small, large or rein, not %r' % (layout['name'], spec['set']))
+    return posts, [], extra
+
+
+def both_ways(links, start):
+    """The walking points one can get to from `start` and also come back from."""
+    back = [[] for _ in links]
+    for k, near in enumerate(links):
+        for n in near:
+            back[n].append(k)
+    found = []
+    for graph in (links, back):
+        piece, todo = {start}, [start]
+        while todo:
+            for k in graph[todo.pop()]:
+                if k not in piece:
+                    piece.add(k)
+                    todo.append(k)
+        found.append(piece)
+    return found[0] & found[1]
+
+
+def walked(points, links, start):
+    """{point: metres on foot from start}."""
+    far, todo = {start: 0.0}, [(0.0, start)]
+    while todo:
+        d, k = heapq.heappop(todo)
+        if d > far[k]:
+            continue
+        for n in links[k]:
+            e = d + math.dist(points[k][:3], points[n][:3])
+            if e < far.get(n, 1e9):
+                far[n] = e
+                heapq.heappush(todo, (e, n))
+    return far
+
+
+def check_posts(layout, points, links, entries, buildings, where):
+    """Stops the build for a garrison post nobody can walk to and from, or one in a house that is no strongpoint.
+    where: [(the post as written, its walking point)].  Prints how each raised post is reached."""
+    name = layout['name']
+    settings = layout['garrison']
+    strong = {}
+    pieces = [both_ways(links, min(range(len(points)), key=lambda k: math.dist(points[k][:3], e))) for e in entries]
+    for spec, k in where:
+        x, y, z = points[k][:3]
+        if not any(k in piece for piece in pieces):
+            raise SystemExit('%s: the garrison post at %s cannot be walked to and from the ways in' % (name, spec['at']))
+        low = min(p[1] for p in points if math.hypot(p[0] - x, p[2] - z) <= 7.0)
+        if y - low > 1.0:
+            away = walked(points, links, k)
+            ground = [(d, n) for n, d in away.items() if points[n][1] - low < 0.6 and buildings[n] == 0]
+            if not ground:
+                raise SystemExit('%s: no way down to open ground from the post at %s' % (name, spec['at']))
+            print('population: %s: the post at %s is %.1f m up; %.0f m on foot to open ground' % (name, spec['at'], y - low, min(ground)[0]))
+        number = buildings[k]
+        if not number and y - low > 1.0:            # only ground floors are numbered: upstairs, ask what is below
+            for item in layout.get('place', []):
+                if item.get('asset') in HOUSES:
+                    cx, cz, hw, hd = footprint(item)
+                    if abs(x - cx) < hw and abs(z - cz) < hd:
+                        number = min((n for n, p in zip(buildings, points) if n and abs(p[0] - cx) < hw and abs(p[2] - cz) < hd),
+                                     default=-1)
+        house = spec.get('strongpoint')
+        if house:
+            strong.setdefault(house, set()).add(number)
+        elif number:
+            raise SystemExit('%s: the garrison post at %s is inside a house (number %d).  Put it outdoors, or name the house as '
+                             'a "strongpoint"' % (name, spec['at'], number))
+    most = settings.get('strongpoints_most', 3 if layout.get('style') == 'close' else 2)
+    if len(strong) > most:
+        raise SystemExit('%s: %d strongpoints; %d at most, or the player searches house by house' % (name, len(strong), most))
+    for house, numbers in strong.items():
+        if len(numbers - {0}) > 1:
+            raise SystemExit('%s: the strongpoint %s is spread over several houses' % (name, house))
+    holding = [spec for spec, _ in where if spec.get('stay') or spec.get('strongpoint')]
+    small = [spec for spec, _ in where if spec['set'] == 'small']
+    if 2 * sum(spec in holding for spec in small) > len(small):
+        raise SystemExit('%s: more than half of the small set stays put; most should hunt' % name)
+    if not any(spec.get('stay') == 'ambush' for spec, _ in where):
+        print('population: %s: nobody waits in ambush; give 2 to 4 men "stay": "ambush"' % name)
+
+
+def hunting(layout, points, links, seen, doors, buildings, used, where, teams):
+    """What the hunt needs to know of a map: its settings; "points", hunting points in the open spread over it, as
+    (place, x, y, z), in the order of a round walk; "around", for each of them WAYS of them that come at it from
+    different sides; "order", for each the squads from near to far on foot; "home", the one nearest to each squad."""
+    settings = dict(HUNT, **layout['garrison'].get('hunt', {}))
+    unknown = set(settings) - set(HUNT)
+    if unknown:
+        raise SystemExit('%s: unknown "hunt" settings %s' % (layout['name'], ', '.join(sorted(unknown))))
+    # not "good": where the walking grid is thin, as between houses, that is nearly all indoors
+    floor = Grid([(points[k][0], points[k][2], points[k][1]) for k in seen])
+    half = layout.get('size', 96) / 2 - 10
+    clear = []
+    for k in sorted(seen):
+        x, y, z, cover = points[k]
+        if (not buildings[k] and not cover and k not in doors and len(links[k]) >= 4
+                and abs(x - CENTRE[0]) <= half and abs(z - CENTRE[1]) <= half
+                and all(math.hypot(x - u, z - v) >= 6.0 for u, v in used)
+                and y - min(p[2] for p in floor.near(x, z, 7.0)) <= 1.0):
+            clear.append(k)
+    if not clear:
+        raise SystemExit('%s: no open ground to hunt over' % layout['name'])
+    # the farthest from all so far, again and again
+    chosen = [min(clear, key=lambda k: (math.dist(points[k][:3], points[where[0][1]][:3]), k))]
+    gap = {k: math.dist(points[k][:3], points[chosen[0]][:3]) for k in clear}
+    while len(chosen) < HUNT_POINTS:
+        k = max(clear, key=lambda k: (gap[k], -k))
+        if gap[k] < HUNT_APART:
+            break
+        chosen.append(k)
+        for n in clear:
+            gap[n] = min(gap[n], math.dist(points[n][:3], points[k][:3]))
+    if len(chosen) < WAYS:
+        raise SystemExit('%s: too little open ground to hunt over' % layout['name'])
+    feet = {k: walked(points, links, k) for k in chosen}
+    chosen = [k for k in chosen if all(n in feet[k] for n in chosen)]
+    route, rest = [chosen[0]], set(chosen[1:])                   # a round: always the nearest not yet on it
+    while rest:
+        k = min(rest, key=lambda n: (feet[route[-1]][n], n))
+        route.append(k)
+        rest.discard(k)
+    around = []
+    for k in route:
+        near = sorted((n for n in route if n != k), key=lambda n: (feet[k][n], n))[:10]
+        sides = [near[0]]
+        while len(sides) < WAYS - 2 and len(sides) < len(near):
+            def turn(n):
+                a = math.atan2(points[n][0] - points[k][0], points[n][2] - points[k][2])
+                return min(abs(math.remainder(a - math.atan2(points[s][0] - points[k][0], points[s][2] - points[k][2]), 2 * math.pi))
+                           for s in sides)
+            sides.append(max((n for n in near if n not in sides), key=lambda n: (turn(n) - feet[k][n] / 60.0, -n)))
+        ways = sides[:2] + [k] + sides[2:] + [k]                 # the place itself is two of the ways
+        around.append([route.index(n) for n in ways[:WAYS]])
+    squads = collections.defaultdict(list)
+    for (_, k), team in zip(where, teams):
+        squads[team].append(k)
+    def far(team, k):
+        return min(feet[k].get(p, 1e9) for p in squads[team])
+    settings['points'] = [('%s_hunt_%02d' % (PREFIX, n + 1),) + tuple(points[k][:3]) for n, k in enumerate(route)]
+    settings['around'] = around
+    settings['order'] = [sorted(squads, key=lambda team: far(team, k)) for k in route]
+    settings['home'] = {team: min(range(len(route)), key=lambda n: far(team, route[n])) for team in squads}
+    return settings
+
+
+def garrison_counts(layout):
+    """{set: men} of a fixed garrison, checked."""
+    men = collections.Counter()
+    for spec in layout['garrison']['posts']:
+        men[spec['set']] += int(spec.get('men', 1))
+    small, large = men['small'], men['small'] + men['large'] + men['rein']
+    for what, total in (('small', small), ('large', large)):
+        if not FEWEST_IN_SET <= total <= MOST_IN_SET:
+            raise SystemExit('%s: the %s set has %d fighters; %d to %d' % (layout['name'], what, total,
+                                                                         FEWEST_IN_SET, MOST_IN_SET))
+    if men['small'] + men['large'] > MOST_IN_GARRISON:
+        raise SystemExit('%s: over %d guards' % (layout['name'], MOST_IN_GARRISON))
+    return men
+
+
+def garrison_squads(layout):
+    """The squad of every post, in their order: its "squad", or else the posts of one set that stand close together."""
+    posts = layout['garrison']['posts']
+    names = [spec.get('squad') for spec in posts]
+    for k, spec in enumerate(posts):
+        if names[k]:
+            continue
+        names[k] = '%s%d' % (spec['set'], k + 1)
+        todo = [k]
+        while todo:
+            a = posts[todo.pop()]
+            for j, other in enumerate(posts):
+                if not names[j] and other['set'] == spec['set'] and math.dist(a['at'], other['at']) <= SQUAD_GAP:
+                    names[j] = names[k]
+                    todo.append(j)
+    for k, spec in enumerate(posts):
+        gap = min((math.dist(spec['at'], other['at']) for j, other in enumerate(posts)
+                   if j != k and names[j] == names[k]), default=None)
+        if gap is None and int(spec.get('men', 1)) < 2 and spec.get('role') != 'marksman':
+            print('population: %s: the man at %s stands alone; nobody notices when he is killed' % (layout['name'], spec['at']))
+        elif gap is not None and gap > SQUAD_GAP:
+            raise SystemExit('%s: the garrison post at %s is %.0f m from the rest of squad %s; at most %d'
+                             % (layout['name'], spec['at'], gap, names[k], SQUAD_GAP))
+    return names
+
+
+def holds(spec):
+    """Does the man of this post stay there after an alarm?  (Gunners and marksmen do so by their role.)"""
+    if spec.get('stay') not in (None, 'ambush'):
+        raise SystemExit('a garrison post\'s "stay" is "ambush", not %r' % spec['stay'])
+    return bool(spec.get('stay') or spec.get('strongpoint'))
+
+
+def kit(faction, role, rng=None, number=0):
+    """(weapon, magazine, scope) of a guard: the faction's for his role, else any of its weapons."""
+    if role:
+        found = faction.get('roles', {}).get(role)
+        if not found:
+            raise SystemExit('faction %s has no "roles": {"%s": ...}' % (faction['name'], role))
+        return found['weapon'], found.get('magazine'), found.get('scope')
+    weapon, magazine = faction['weapons'][rng.randrange(len(faction['weapons'])) if rng else
+                                          number % len(faction['weapons'])]
+    return weapon, magazine, None
+
+
+def character_extras(spec, scope):
+    """(skills to set, scope to fit) for a man of a fixed garrison."""
+    skills = dict(ROLE_SKILLS.get(spec.get('role'), {}))
+    if spec.get('lane'):                       # his own sight must reach as far as his lane, or he walks up
+        skills['EYE'] = max(60, int(math.ceil((spec['lane'] - 55) * 4 / 10.0) * 10))
+    return {'skills': skills, 'scope': scope}
+
+
 # --- who goes where ----------------------------------------------------------------------------------------------
 
 def buildings_of(game, name):
@@ -663,7 +991,7 @@ def load(path):
     return data
 
 
-def plan_for(data, name):
+def plan_for(data, name, fixed=None):
     """{type, faction, civilians, posts, patrol, spread} of a map, or None for nobody."""
     entry = data['maps'].get(name)
     if not entry:
@@ -672,11 +1000,13 @@ def plan_for(data, name):
     plan.update(data['types'][entry['type']])
     plan.update(entry)
     plan.setdefault('guards', plan['posts'] + plan['patrol'])
+    if fixed is not None:                   # the layout's own posts: what stands from New Game on and what may come
+        plan.update(guards=fixed['small'] + fixed['large'], patrol=0, patrols=0, reinforce=0)
     if not plan['faction']:
         plan['guards'] = plan['patrol'] = 0
     elif plan['faction'] not in data['factions']:
         raise SystemExit('%s: no faction called %s' % (name, plan['faction']))
-    if plan['guards'] > MOST_GUARDS:
+    if plan['guards'] > (MOST_GUARDS if fixed is None else MOST_IN_GARRISON):
         raise SystemExit('%s: %d guards; at most %d on a map' % (name, plan['guards'], MOST_GUARDS))
     plan['civilians'] = min(int(round(plan['civilians'] * CROWD.get(plan.get('type'), QUIET))), MOST_CIVILIANS,
                             MOST_PER_MAP - plan['guards'])
@@ -770,24 +1100,446 @@ def reinforcements_for(plan):
     return max(0, wanted - plan['guards']) if plan['guards'] else 0
 
 
-def reinforce_steps(module, short, sector, posts, newcomers):
+def players_men(lines):
+    """Lines run for the player and everyone of the team who is on the map; local_int[1] is the one in turn.  Uses
+    local_int[0], local_int[1] and local_obj[0]."""
+    return (['for (local_int[0] = 0; !((local_int[0] > %s.MyTeam.size())); local_int[0]++) {' % quest.PLAYER,
+             '    local_obj[0] = %s;' % quest.PLAYER,
+             '    if ((local_int[0] > 0)) {', '        local_obj[0] = %s.MyTeam.get(local_int[0]);' % quest.PLAYER, '    };',
+             '    if ((local_obj[0].Loaded == 1)) {', '        local_int[1] = local_obj[0].LocalID;']
+            + ['        ' + line for line in lines] + ['    };', '};'])
+
+
+def noticed_by(squads, fell, noticed):
+    """Lines that set `noticed` to 1 when a living man of `squads` sees the one who just fell (`fell`, his number on the
+    map), or has heard the player's squad in the last three seconds: the game's own hearing, so a silenced shot counts
+    only within 10 m.  Needs four local numbers and one local object."""
+    out = []
+    for obj in squads:
+        out += ['if ((((%s == 0) && (%s.Live == 1)) && (%s.Loaded == 1))) {' % (noticed, obj, obj),
+                '    for (local_int[3] = 1; !((local_int[3] > %s.LocalIDList.size())); local_int[3]++) {' % obj,
+                '        local_int[2] = %s.LocalIDList.get(local_int[3]);' % obj,
+                '        if (!((local_int[2] == %s))) {' % fell,
+                '            if ((CanSee(local_int[2], %s) == 1)) {' % fell,
+                '                if (!((GetDistanceFromMonster(local_int[2], %s) > %d))) {' % (fell, SEEN_FALLING),
+                '                    %s = 1;' % noticed, '                };', '            };']
+        out += ['            ' + line for line in players_men([
+            'if ((CanHear(local_int[2], local_int[1]) == 1)) {', '    %s = 1;' % noticed, '};'])]
+        out += ['        };', '    };', '};']
+    return out
+
+
+def garrison_steps(module, data, short, sector, faction, key, talking, hostile, small, big, coming, hunt):
+    """A fixed garrison: the large set's squads and the reinforcements wait off the map; the first time the squad
+    walks in, its size decides whether they ever come.  small, big, coming: (object or its name, men, place, squad,
+    role, whether he stays where he is) of every man; hunt: see hunting().
+
+    Every man is a script group of his own, because the members of one group load at one place and share one character
+    file.  That costs nothing: the program puts all men with the same enemies on one side, and sightings are shared
+    inside a side, never inside a script group (docs/AI.md)."""
+    side, base = SIDES[faction['side']]
+    if side is None:
+        side = side_object(module, data, key)
+    extra = [(squad(module, man[0], base, talking, side, man[1], sector, man[2], False),) + man[1:] for man in big]
+    newcomers = [(squad(module, man[0], base, talking, side, man[1], sector, man[2], False),) + man[1:] for man in coming]
+    chosen = '%s.MkPopSet' % sector
+    # one chain of friendships from one squad joins them all: BecomeFriend links a squad's friends with one another
+    lead = small[0][0] if faction['side'] == 'bandits' and small else None
+    module.initial.append('%s.add_attr(0, "MkPopSet", 0);' % sector)
+    body = ['if (!((%s.Loaded == 1))) {' % sector, '    exit;', '};',
+            'if (!((%s == 0))) {' % chosen, '    exit;', '};', '%s = 1;' % chosen] + [
+            '%s.BecomeFriend(%s);' % (lead, man[0]) for man in small[1:] if lead] + [
+            'if (!((%s.MyTeam.size() < %d))) {' % (quest.PLAYER, LARGE_TEAM), '    %s = 2;' % chosen]
+    for obj, men, place, *_ in extra:
+        body += ['    ' + line for line in bring_on(obj, men, place, sector, lead)]
+        if hostile:
+            body += ['    ' + line for line in quest.make_enemy(obj)]
+    body.append('};')
+    if hostile:
+        for man in small:
+            body += quest.make_enemy(man[0])
+        body += turn_hostile(module, sector)
+    step = module.phrase('MkPopSet_%s::Choose' % short, body).split(':')[0] + ']'
+    # bit 0 of the number: asked again on every visit; the step itself answers only once
+    module.initial.append('on_event^(-%d, event_expr((("\\"" + ("Sector loading finished " + %s.Name)) + "\\"")), '
+                          'call %s(), 0);' % (module.event_id() + 1, sector, step))
+    if hostile:
+        alert_steps(module, short, sector, small + extra, newcomers, '%s == 2' % chosen, lead, hunt)
+    elif newcomers:
+        reinforce_steps(module, short, sector, [(man[0], man[2]) for man in small + extra],
+                        [man[:3] for man in newcomers], only='%s == 2' % chosen, friend=lead)
+
+
+def bring_on(obj, men, place, sector, friend=None):
+    """Lines that put a group waiting off the map on it."""
+    return ['%s.BecomeNeutral(%s);' % (obj, quest.PLAYER), '%s.Resurrect();' % obj, '%s.Count = %d;' % (obj, men),
+            '%s.LocationInSector = %s;' % (obj, q(place)), '%s.MySector = %s;' % (obj, sector), '%s.LoadMe();' % obj,
+            'List[1].add_unique(ref(%s));' % obj] + (['%s.BecomeFriend(%s);' % (friend, obj)] if friend else [])
+
+
+def turn_hostile(module, sector):
+    """Lines that make the enemies of make_enemy() real, all at once.  Now, which also works while the game is paused;
+    again after a second of the clock on the wall (T0), and after five of play (T1), for men who were still loading.
+    Not more often: each time the program forms its fighting groups anew and they forget what they were doing."""
+    return ['%s.RebuildAttitudes();' % sector,
+            'on_event^(-%d, (event_id("T0") + 1), %s.RebuildAttitudes(), 0);' % (module.event_id(), sector),
+            'on_event^(-%d, (event_id("T1") + 5), %s.RebuildAttitudes(), 0);' % (module.event_id(), sector)]
+
+
+def alert_steps(module, short, sector, men, newcomers, only, friend, hunt):
+    """What the squads of a hostile garrison do for one another, and how they come for the player.  men, newcomers:
+    (object, men, place, squad, role, stays) of every man; hunt: what hunting() made of the map and the settings.
+
+    Nothing starts from an attack or a death as such, because those events do not tell a silenced shot from a loud one.
+    It starts from the program's own senses, asked every LISTEN seconds:
+
+      Listen   a man heard one of the player's squad from over LOUD_BEYOND metres, so it was a loud shot, or had one in
+               plain view within "spot" metres twice running.
+      Hit      a man was hit and is still alive a second later.
+      Fell     somebody fell in view of another.
+      Send     the first answer: the squad that heard or saw sends SENT riflemen to look.
+      Call     the reinforcements, once a man is lost and the alarm is up.
+      Hunt     from the alarm on, every "again" seconds: squads leave their posts one after another, nearest first, two
+               men to a place, each squad from another side of where the player was last noticed (Spot).  After "quiet"
+               seconds without a contact they comb the map along the hunting points, and never stop.  Gunners, marksmen,
+               ambushers and the men of a strongpoint are ordered back to their places, until only "last" men are left
+               or nothing was noticed for "come_out" seconds: then they come out too, and the last few go to the player.
+
+    An order to walk waits whenever the program has something for the man to do, so it never stops him fighting; that is
+    why it is given again and again."""
+    attrs = ['MkPopRein', 'MkPopAlarm', 'MkPopLost', 'MkPopFell', 'MkPopSource', 'MkPopTeller', 'MkPopNear',
+             'MkPopNoticed', 'MkPopSent', 'MkPopZone', 'MkPopQuiet', 'MkPopLeft', 'MkPopNext', 'MkPopLeg', 'MkPopSwept',
+             'MkPopAllOut', 'MkPopHunting', 'MkPopSlot', 'MkPopAt', 'MkPopPush', 'MkPopSeen', 'MkPopContact', 'MkPopHit',
+             'MkPopPicked', 'MkPopTell']
+    everyone = men + newcomers
+    teams = list(dict.fromkeys(man[3] for man in everyone))
+    each = {word: ['MkPop%s%d' % (word, k + 1) for k in range(len(teams))] for word in ('Busy', 'Out', 'Men', 'Zone', 'Base')}
+    busy = each['Busy']
+    module.initial += ['%s.add_attr(0, "%s", 0);' % (sector, name) for name in attrs + sum(each.values(), [])]
+    module.initial += ['%s.add_attr(1, "%s", %s);' % (sector, name, q(men[0][2]))
+                       for name in ('MkPopSpotA', 'MkPopSpotB', 'MkPopLostAt', 'MkPopGoal')]
+
+    def at(name):
+        return '%s.%s' % (sector, name)
+    members = {team: [man for man in everyone if man[3] == team] for team in teams}
+
+    def alive(obj):
+        return '((%s.Live == 1) && (%s.Loaded == 1))' % (obj, obj)
+
+    def stays(man):
+        return bool(man[5]) or man[4] in ('marksman', 'machinegunner')
+
+    def timed(name, number, seconds):
+        """(number of the step called name, the line that calls it again in so many seconds while the map is loaded)"""
+        step = numbered(name)
+        return step, ('on_event^(-%d, (event_id("T1") + %d), call Phrase^[%d](), 0, %d, event_expr((("\\"" + ("Sector " + '
+                      '(%s.Name + " unloaded"))) + "\\"")));' % (number, seconds, step, number // 4, sector))
+
+    def numbered(name):
+        title = 'MkPopAlert_%s::%s' % (short, name)
+        module.used[title] = module.fixed.get(title) or module.take('phrase')
+        return module.used[title]
+
+    def quiet_step(name, step, body, ints, objs=0):          # no line in the log: it runs all the time
+        module.top.append('phrase %d "MkPopAlert_%s::%s" %s {\n%s\n}\n' % (
+            step, short, name, quest.locals_header(ints, objs), '\n'.join('    ' + line for line in body)))
+
+    def step(name, body, **kw):
+        return module.phrase('MkPopAlert_%s::%s' % (short, name), body, **kw)
+
+    hunt_id, listen_id = module.event_id(), module.event_id()     # the bits from 2 up are the id clear_event() takes
+    hunt_step, hunt_timer = timed('Hunt', hunt_id, hunt['again'])
+    listen_step, listen_timer = timed('Listen', listen_id, LISTEN)
+    spots = hunt['points']                                       # [(place, x, y, z)], numbered from 1 in the script
+
+    # --- the reinforcements
+    call_step = None
+    if newcomers:
+        body = ['if (!((%s.Loaded == 1))) {' % sector, '    %s = 0;' % at('MkPopRein'), '    exit;', '};']
+        for man in newcomers:
+            body += bring_on(man[0], man[1], man[2], sector, friend) + quest.make_enemy(man[0])
+        body += turn_hostile(module, sector)
+        body.append('DisplayPhrase("Alarm", "More armed men are coming in from the edge of the area.");')
+        body += ['%s.GotoPlace(%s);' % (man[0], at('MkPopLostAt')) for man in newcomers]
+        for n, team in enumerate(teams):
+            if any(man in newcomers for man in members[team]):
+                body += ['%s = 1;' % at(each['Out'][n]), '%s = %s;' % (at(each['Zone'][n]), at('MkPopZone'))]
+        arrive = step('Arrive', body).split(':')[0] + ']'
+        call_step = step('Call', [
+            'if (!((((%s == 0) && (%s.Loaded == 1)) && (((%s == 1) && (%s == 1)) && (%s))))) {'
+            % (at('MkPopRein'), sector, at('MkPopAlarm'), at('MkPopLost'), only), '    exit;', '};',
+            '%s = 1;' % at('MkPopRein'),
+            'on_event^(-%d, (event_id("T1") + %d), call %s(), 0);' % (module.event_id(), REIN_DELAY, arrive)])
+
+    # --- the squad nearest the shooter: where the first two go
+    body = ['%s = 0;' % at('MkPopNear'), 'local_int[1] = 9999;']
+    for n, team in enumerate(teams):
+        for man in members[team]:
+            body += ['if (%s) {' % alive(man[0]),
+                     '    local_int[0] = GetDistanceFromMonster(%s.LocalIDList.get(1), %s);' % (man[0], at('MkPopSource')),
+                     '    if ((local_int[0] < local_int[1])) {', '        local_int[1] = local_int[0];',
+                     '        %s = %d;' % (at('MkPopNear'), n + 1), '    };', '};']
+    body.append('switch (%s) {' % at('MkPopNear'))
+    for n, team in enumerate(teams):
+        places = [man[2] for man in members[team]]
+        body += ['    when (%d) {' % (n + 1), '        %s = %s;' % (at('MkPopSpotA'), q(places[0])),
+                 '        %s = %s;' % (at('MkPopSpotB'), q(places[-1])), '    }']
+    nearest = step('Nearest', body + ['};'], ints=2)
+
+    # --- the hunting point nearest to MkPopSource: Lua knows where a man stands, a script does not
+    lua = (') if not m then return 0 end local x,y,z=m:GetPos() local b,n=1000000,0 for i,p in ipairs({%s}) do '
+           'local d=(p[1]-x)*(p[1]-x)+(p[3]-z)*(p[3]-z)+4*(p[2]-y)*(p[2]-y) if d<b then b=d n=i end end return n'
+           % ','.join('{%d,%d,%d}' % tuple(round(v) for v in p[1:]) for p in spots))
+    if len(lua) > 3500:                                          # the game joins strings in a buffer of 4096
+        raise SystemExit('%s: %d hunting points are too many' % (short, len(spots)))
+    body = ['local_int[0] = 0;', 'local_int[0] = DoLua((%s + (%s + %s)));' % (q('local m=GetMonsterByID('), at('MkPopSource'), q(lua)),
+            'if (((local_int[0] > 0) && (local_int[0] < %d))) {' % (len(spots) + 1), '    %s = local_int[0];' % at('MkPopZone'),
+            '} else {', '    ' + quest.call(nearest), '    %s = 1;' % at('MkPopZone'), '    switch (%s) {' % at('MkPopNear')]
+    for n, team in enumerate(teams):
+        body += ['        when (%d) {' % (n + 1), '            %s = %d;' % (at('MkPopZone'), hunt['home'][team] + 1), '        }']
+    body += ['    };', '};', '%s = 0;' % at('MkPopQuiet'), '%s = 0;' % at('MkPopSwept')]
+    for n in range(len(teams)):
+        body += ['if ((%s == 1)) {' % at(each['Out'][n]), '    %s = %s;' % (at(each['Zone'][n]), at('MkPopZone')), '};']
+    spot = step('Spot', body, ints=1)
+
+    def raise_alarm():
+        return ['%s = 1;' % at('MkPopAlarm'), 'if ((%s == 0)) {' % at('MkPopHunting'), '    %s = 1;' % at('MkPopHunting'),
+                '    %s = %d;' % (at('MkPopNext'), hunt['first']), '    %s = %d;' % (at('MkPopLeg'), hunt['leg']),
+                '    ' + quest.call(spot), '    ' + hunt_timer, '};'] + ([quest.call(call_step)] if call_step else [])
+
+    # --- a squad sends its men.  The first rifleman and everyone with a place to hold stay where they are
+    send = {}
+    for n, team in enumerate(teams):
+        body = ['%s = 0;' % at('MkPopSent')]
+        for man in [man for man in members[team] if not stays(man)][1:]:
+            body += ['if ((%s && (%s < %d))) {' % (alive(man[0]), at('MkPopSent'), SENT),
+                     '    local_int[0] = %s.LocalIDList.get(1);' % man[0],
+                     '    if ((!((local_int[0] == %s)) && ((local_int[0] == %s) || (!((GetDistanceFromMonster(local_int[0], %s) > %d)) || '
+                     '(CanSee(local_int[0], %s) == 1))))) {'
+                     % (at('MkPopFell'), at('MkPopTeller'), at('MkPopTeller'), TOLD, at('MkPopTeller')),
+                     '        %s++;' % at('MkPopSent'),
+                     '        if ((%s == 1)) {' % at('MkPopSent'), '            GoToPlace(local_int[0], %s);' % at('MkPopSpotA'),
+                     '        } else {', '            GoToPlace(local_int[0], %s);' % at('MkPopSpotB'), '        };',
+                     '    };', '};']
+        send[team] = step('Send%d' % (n + 1), body, ints=1)
+
+    # --- hunting: how many are left, who goes next, which place, and the orders
+    body = ['%s = 0;' % at('MkPopLeft')]
+    for n, team in enumerate(teams):
+        body.append('%s = 0;' % at(each['Men'][n]))
+        for man in members[team]:
+            body += ['if (%s) {' % alive(man[0]), '    %s++;' % at(each['Men'][n]), '    %s++;' % at('MkPopLeft'), '};']
+    count = numbered('Count')
+    quiet_step('Count', count, body, 0)
+
+    def again(n):                                                # a squad's own hunting point is the one last noticed
+        return ['%s = 1;' % at(each['Out'][n]), '%s = %s;' % (at(each['Zone'][n]), at('MkPopZone'))]
+    body = ['%s = 0;' % at('MkPopPicked'), 'switch (%s) {' % at('MkPopZone')]
+    for z in range(len(spots)):
+        body.append('    when (%d) {' % (z + 1))
+        for team in hunt['order'][z]:
+            n = teams.index(team)
+            if all(stays(man) for man in members[team]):         # a squad of holders only comes out at the very end
+                continue
+            body += ['        if (((%s == 0) && ((%s == 0) && (%s > 0)))) {' % (at('MkPopPicked'), at(each['Out'][n]), at(each['Men'][n])),
+                     '            %s = %d;' % (at('MkPopPicked'), n + 1), '        };']
+        body.append('    }')
+    body += ['};', 'switch (%s) {' % at('MkPopPicked')]
+    for n in range(len(teams)):
+        body += ['    when (%d) {' % (n + 1)] + ['        ' + line for line in again(n)] + [
+            '        %s = 1;' % at('MkPopTell'), '        ' + quest.LOG % ('hunt %s, squad %s leaves its post' % (short, teams[n])), '    }']
+    release = numbered('Release')
+    quiet_step('Release', release, body + ['};'], 0)
+
+    goal = numbered('Goal')                                       # MkPopAt and MkPopSlot to the name of a place
+    body = ['if ((%s > %d)) {' % (at('MkPopSlot'), WAYS - 1), '    %s = (%s - %d);' % (at('MkPopSlot'), at('MkPopSlot'), WAYS), '};',
+            'switch (%s) {' % at('MkPopAt')]
+    for z in range(len(spots)):
+        body += ['    when (%d) {' % (z + 1), '        switch (%s) {' % at('MkPopSlot')]
+        for slot, other in enumerate(hunt['around'][z]):
+            body += ['            when (%d) {' % slot, '                %s = %s;' % (at('MkPopGoal'), q(spots[other][0])), '            }']
+        body += ['        };', '    }']
+    quiet_step('Goal', goal, body + ['};'], 0)
+
+    def order(man, place):
+        """Walk there.  Once in every leg, and only while nobody notices the player, what he had queued is dropped first:
+        the program's looking about would otherwise keep the order waiting."""
+        return ['local_int[0] = %s.LocalIDList.get(1);' % man[0], 'if ((%s == 1)) {' % at('MkPopPush'),
+                '    ClearActions(local_int[0]);', '};', 'GoToPlace(local_int[0], %s);' % place]
+    go, hold = {}, {}
+    for n, team in enumerate(teams):
+        hunters = [man for man in members[team] if not stays(man)]
+        keepers = [man for man in members[team] if stays(man)]
+        body = ['%s = %s;' % (at('MkPopAt'), at(each['Zone'][n]))]
+        for pair, some in enumerate([hunters[k:k + 2] for k in range(0, len(hunters), 2)] + [keepers[k:k + 2] for k in range(0, len(keepers), 2)]):
+            kept = some[0] in keepers
+            lines = ['%s = (%s + %d);' % (at('MkPopSlot'), at(each['Base'][n]), pair % WAYS), 'call Phrase^[%d]();' % goal,
+                     'if ((%s == 1)) {' % at('MkPopTell'), '    %s.WriteToLog((%s + %s));' % (quest.LOG.split('.WriteToLog')[0], q('mapkit : hunt %s, squad %s to ' % (short, team)), at('MkPopGoal')), '};']
+            for man in some:
+                lines += ['if (%s) {' % alive(man[0])] + ['    ' + line for line in order(man, at('MkPopGoal'))] + ['};']
+            anyone = alive(some[0][0]) if len(some) == 1 else '(%s || %s)' % (alive(some[0][0]), alive(some[1][0]))
+            if kept:
+                anyone = '((%s == 1) && %s)' % (at('MkPopAllOut'), anyone)
+            body += ['if (%s) {' % anyone] + ['    ' + line for line in lines] + ['};']
+        go[team] = numbered('Go%d' % (n + 1))
+        quiet_step('Go%d' % (n + 1), go[team], body, 1)
+        if keepers:
+            body = []
+            for man in keepers:
+                body += ['if (%s) {' % alive(man[0]), '    GoToPlace(%s.LocalIDList.get(1), %s);' % (man[0], q(man[2])), '};']
+            hold[team] = numbered('Hold%d' % (n + 1))
+            quiet_step('Hold%d' % (n + 1), hold[team], body, 0)
+
+    def wrap(name, most):
+        return ['if ((%s > %d)) {' % (name, most), '    %s = (%s - %d);' % (name, name, most), '};',
+                'if ((%s < 1)) {' % name, '    %s = (%s + %d);' % (name, name, most), '};']
+    last = step('ComeOut', ['%s = 1;' % at('MkPopAllOut'), '%s = 0;' % at('MkPopSwept'), '%s = 1;' % at('MkPopTell')] + sum((again(n) for n in range(len(teams))), []))
+    N = len(spots)
+    body = ['if (!((%s.Loaded == 1))) {' % sector, '    exit;', '};', hunt_timer, 'call Phrase^[%d]();' % count,
+            'if ((%s == 0)) {' % at('MkPopLeft'), '    exit;', '};',
+            '%s = (%s + %d);' % (at('MkPopQuiet'), at('MkPopQuiet'), hunt['again']),
+            '%s = (%s - %d);' % (at('MkPopNext'), at('MkPopNext'), hunt['again']),
+            '%s = (%s - %d);' % (at('MkPopLeg'), at('MkPopLeg'), hunt['again']), '%s = 0;' % at('MkPopPush'), '%s = 0;' % at('MkPopTell'),
+            # few left, or nothing noticed for long: those who hold a place come out as well
+            'if ((%s == 0)) {' % at('MkPopAllOut'),
+            '    if ((!((%s > %d)) || (%s > %d))) {' % (at('MkPopLeft'), hunt['last'], at('MkPopQuiet'), hunt['come_out']),
+            '        ' + quest.call(last), '    };', '};',
+            # and the very last go to where the player is
+            'if ((!((%s > %d)) && (%s.Loaded == 1))) {' % (at('MkPopLeft'), hunt['last'], quest.PLAYER),
+            '    %s = %s.LocalID;' % (at('MkPopSource'), quest.PLAYER), '    ' + quest.call(spot),
+            '    %s = %d;' % (at('MkPopQuiet'), hunt['again']), '};',
+            'if ((!((%s > 0)) && (%s == 0))) {' % (at('MkPopNext'), at('MkPopAllOut')),
+            '    %s = %d;' % (at('MkPopNext'), hunt['stage']), '    call Phrase^[%d]();' % release, '};',
+            'if ((!((%s < %d)) && (%s == 0))) {' % (at('MkPopQuiet'), hunt['quiet'], at('MkPopSwept')), '    %s = 1;' % at('MkPopSwept')]
+    for n in range(len(teams)):                                  # the squads part, each its own way along the points
+        name = at(each['Zone'][n])
+        body += ['    ' + line for line in ['%s = (%s %s %d);' % (name, name, '-' if n % 2 else '+', n + 1)] + wrap(name, N)]
+    body += ['};', 'if (!((%s > 0))) {' % at('MkPopLeg'), '    %s = %d;' % (at('MkPopLeg'), hunt['leg']), '    %s = 1;' % at('MkPopTell'),
+             '    if ((%s > %d)) {' % (at('MkPopQuiet'), hunt['again']), '        %s = 1;' % at('MkPopPush'), '    };']
+    for n in range(len(teams)):
+        base, name = at(each['Base'][n]), at(each['Zone'][n])
+        body += ['    %s++;' % base, '    if ((%s > %d)) {' % (base, WAYS - 1), '        %s = 0;' % base, '    };',
+                 '    if ((%s == 1)) {' % at('MkPopSwept'), '        %s = (%s %s 1);' % (name, name, '-' if n % 2 else '+')]
+        body += ['        ' + line for line in wrap(name, N)] + ['    };']
+    body.append('};')
+    for n, team in enumerate(teams):
+        body += ['if (((%s == 1) && (%s > 0))) {' % (at(each['Out'][n]), at(each['Men'][n])), '    ' + 'call Phrase^[%d]();' % go[team], '};']
+        if team in hold:
+            body += ['if (((%s == 0) && (%s > 0))) {' % (at('MkPopAllOut'), at(each['Men'][n])), '    ' + 'call Phrase^[%d]();' % hold[team], '};']
+    quiet_step('Hunt', hunt_step, body, 0)
+
+    # --- hearing and seeing
+    heard = {}
+    for n, team in enumerate(teams):
+        heard[team] = step('Heard%d' % (n + 1), [
+            '%s = %d;' % (at(busy[n]), ALERT_LASTS // LISTEN)] + raise_alarm() + [
+            quest.call(nearest), 'if (!((%s == %d))) {' % (at('MkPopNear'), n + 1), '    ' + quest.call(send[team]), '};'])
+    look = []
+    for n, team in enumerate(teams):
+        for man in members[team]:
+            look += ['if (%s) {' % alive(man[0]), '    local_int[2] = %s.LocalIDList.get(1);' % man[0],
+                     '    local_int[4] = GetDistanceFromMonster(local_int[2], local_int[1]);',
+                     '    if ((CanHear(local_int[2], local_int[1]) == 1)) {',
+                     # before the alarm only a loud shot counts; after it a footstep or a reload gives him away too
+                     '        if (((%s == 1) || (local_int[4] > %d))) {' % (at('MkPopAlarm'), LOUD_BEYOND),
+                     '            %s = local_int[1];' % at('MkPopSource'), '            %s = local_int[2];' % at('MkPopTeller'),
+                     '            %s = 1;' % at('MkPopContact'),
+                     '            if (((%s == 0) && (local_int[4] > %d))) {' % (at(busy[n]), LOUD_BEYOND),
+                     '                ' + quest.call(heard[team]), '            };', '        };', '    };',
+                     '    if (((local_int[3] == 0) && !((local_int[4] > %d)))) {' % hunt['spot'],
+                     '        if ((CanSee(local_int[2], local_int[1]) == 1)) {', '            local_int[3] = local_int[1];',
+                     '        };', '    };', '};']
+    body = ['if (!((%s.Loaded == 1))) {' % sector, '    exit;', '};', listen_timer, 'local_int[3] = 0;', '%s = 0;' % at('MkPopContact')]
+    for name in busy:
+        body += ['if ((%s > 0)) {' % at(name), '    %s--;' % at(name), '};']
+    body += players_men(look)
+    body += ['if ((local_int[3] > 0)) {', '    %s++;' % at('MkPopSeen'), '} else {', '    %s = 0;' % at('MkPopSeen'), '};',
+             'if ((%s > 1)) {' % at('MkPopSeen'), '    %s = local_int[3];' % at('MkPopSource'), '    %s = 1;' % at('MkPopContact'), '};',
+             'if ((%s == 1)) {' % at('MkPopContact'), '    if ((%s == 0)) {' % at('MkPopHunting')]
+    noticed = step('Noticed', raise_alarm())
+    body += ['        ' + quest.call(noticed), '    } else {',
+             # once between two rounds of orders is enough
+             '        if ((%s > 0)) {' % at('MkPopQuiet'), '            ' + quest.call(spot), '        };', '    };', '};']
+    quiet_step('Listen', listen_step, body, 5, 1)
+    start = step('Start', ['clear_event(%d);' % (listen_id // 4), 'clear_event(%d);' % (hunt_id // 4)]
+                 + ['%s = 0;' % at(name) for name in busy + ['MkPopHunting', 'MkPopAllOut', 'MkPopSeen', 'MkPopSwept']]
+                 + ['%s = %d;' % (at(name), 2 * k % WAYS) for k, name in enumerate(each['Base'])] + [listen_timer]
+                 # men who were alarmed on an earlier visit, or in the saved game, are still looking
+                 + ['if (((%s == 1) && (%s > 0))) {' % (at('MkPopAlarm'), at('MkPopZone')), '    %s = 1;' % at('MkPopHunting'),
+                    '    ' + hunt_timer, '};'])
+    module.initial.append('on_event^(-%d, event_expr((("\\"" + ("Sector loading finished " + %s.Name)) + "\\"")), '
+                          'call %s(), 0);' % (module.event_id() + 1, sector, start.split(':')[0] + ']'))
+
+    # --- hit and still alive: he knows.  A silenced shot that kills leaves nobody to tell
+    body = []
+    for man in everyone:
+        body += ['if (%s) {' % alive(man[0]), '    if ((%s.LocalIDList.get(1) == %s)) {' % (man[0], at('MkPopHit')),
+                 '        %s = 1;' % at('MkPopNoticed'), '    };', '};']
+    lived = step('Lived', ['%s = 0;' % at('MkPopNoticed')] + body + [
+        'if (((%s == 1) && (%s.Loaded == 1))) {' % (at('MkPopNoticed'), quest.PLAYER),
+        '    %s = %s.LocalID;' % (at('MkPopSource'), quest.PLAYER)] + ['    ' + line for line in raise_alarm()] + [
+        '    if ((%s > 0)) {' % at('MkPopQuiet'), '        ' + quest.call(spot), '    };', '};'])
+    hit = numbered('Hit')
+    body = ['if (!((%s.Loaded == 1))) {' % sector, '    exit;', '};', 'local_int[0] = Flag[0:EventIntParm1];', '%s = 0;' % at('MkPopHit')]
+    for man in everyone:
+        body += ['if (%s) {' % alive(man[0]), '    if ((%s.LocalIDList.get(1) == local_int[0])) {' % man[0],
+                 '        %s = local_int[0];' % at('MkPopHit'), '        local_int[0] = 0;', '    };', '};']
+    body += ['if ((%s > 0)) {' % at('MkPopHit'), '    on_event^(-%d, (event_id("T1") + 1), call %s(), 0);'
+             % (module.event_id(), lived.split(':')[0] + ']'), '};']
+    quiet_step('Hit', hit, body, 1)
+    module.initial.append('on_event^(-%d, event_id("\\"AI Wounded\\""), call Phrase^[%d](), 0);' % (module.event_id() + 1, hit))
+
+    # --- a man falls: who was looking?
+    body = ['if (!((%s.Loaded == 1))) {' % sector, '    exit;', '};', '%s = 1;' % at('MkPopLost'),
+            '%s = %s;' % (at('MkPopLostAt'), at('MkPopSpotA'))]
+    for n, team in enumerate(teams):
+        saw = step('Saw%d' % (n + 1), [
+            '%s = %d;' % (at(busy[n]), ALERT_LASTS // LISTEN), '%s = %s;' % (at('MkPopSource'), at('MkPopFell'))]
+            + raise_alarm() + ['if ((%s > 0)) {' % at('MkPopQuiet'), '    ' + quest.call(spot), '};'] + [
+            '%s = %s;' % (at(name), at('MkPopLostAt')) for name in ('MkPopSpotA', 'MkPopSpotB')] + [quest.call(send[team])])
+        for man in members[team]:
+            body += ['if (((%s == 0) && %s)) {' % (at(busy[n]), alive(man[0])),
+                     '    local_int[2] = %s.LocalIDList.get(1);' % man[0],
+                     '    if ((!((local_int[2] == %s)) && (CanSee(local_int[2], %s) == 1))) {' % (at('MkPopFell'), at('MkPopFell')),
+                     '        if (!((GetDistanceFromMonster(local_int[2], %s) > %d))) {' % (at('MkPopFell'), SEEN_FALLING),
+                     '            %s = local_int[2];' % at('MkPopTeller'), '            ' + quest.call(saw), '        };', '    };', '};']
+    if call_step:
+        body.append(quest.call(call_step))
+    fell = step('Fell', body, ints=3)
+    for k, man in enumerate(everyone):
+        one = step('Fell%d' % (k + 1), [
+            '%s = Flag[0:EventIntParm1];' % at('MkPopFell'), '%s = %s;' % (at('MkPopSpotA'), q(man[2])), quest.call(fell)])
+        # bit 0 of the number: a newcomer may be killed on a later visit than the first
+        module.initial.append('on_event^(-%d, event_expr((("\\"" + ("Killed " + %s.ININame)) + "\\"")), call %s(), 0);'
+                              % (module.event_id() + 1, man[0], one.split(':')[0] + ']'))
+
+
+def reinforce_steps(module, short, sector, posts, newcomers, only=None, friend=None):
     """One map's reinforcements.  posts: [(guard squad, its place)]; newcomers: [(squad, men, place they come on)].
-    A step for each post notes where the fight is, and one step, twenty seconds later, brings the others on."""
+    A step for each post notes where the fight is, and one step, twenty seconds later, brings the others on.  A post
+    lost without any other guard hearing the squad or seeing the last man fall calls nobody."""
     module.initial += ['%s.add_attr(0, "%s", 0);' % (sector, n) for n in ('MkPopRein', 'MkPopAt')]
     called, at = '%s.MkPopRein' % sector, '%s.MkPopAt' % sector
     body = ['if (!((%s.Loaded == 1))) {' % sector, '    %s = 0;' % called, '    exit;', '};']
     for obj, men, place in newcomers:
         body += ['%s.BecomeNeutral(%s);' % (obj, quest.PLAYER), '%s.Resurrect();' % obj, '%s.Count = %d;' % (obj, men),
                  '%s.LocationInSector = %s;' % (obj, q(place)), '%s.MySector = %s;' % (obj, sector),
-                 '%s.LoadMe();' % obj] + quest.attack(module, obj)
+                 '%s.LoadMe();' % obj] + (['%s.BecomeFriend(%s);' % (friend, obj)] if friend else [])
+        body += quest.attack(module, obj)
     body.append('DisplayPhrase("Alarm", "More armed men are coming in from the edge of the area.");')
     for k, (_, place) in enumerate(posts):
         body += ['if ((%s == %d)) {' % (at, k)]
         body += ['    %s.GotoPlace(%s);' % (obj, q(place)) for obj, _, _ in newcomers] + ['};']
     arrive = module.phrase('MkPopRein_%s::Arrive' % short, body).split(':')[0] + ']'
+    module.initial += ['%s.add_attr(0, "%s", 0);' % (sector, n) for n in ('MkPopFell', 'MkPopNoticed')]
+    fell, noticed = '%s.MkPopFell' % sector, '%s.MkPopNoticed' % sector
+    witness = module.phrase('MkPopRein_%s::Witness' % short,
+                            ['%s = 0;' % noticed] + noticed_by([obj for obj, _ in posts], fell, noticed), ints=4, objs=1)
     for k, (obj, _) in enumerate(posts):
         alarm = module.phrase('MkPopRein_%s::Alarm%d' % (short, k + 1), [
-            'if (!(((%s == 0) && (%s.Loaded == 1)))) {' % (called, sector), '    exit;', '};', '%s = 1;' % called,
+            'if (!(((%s == 0) && (%s.Loaded == 1)%s))) {' % (called, sector, ' && (%s)' % only if only else ''),
+            '    exit;', '};', '%s = Flag[0:EventIntParm1];' % fell, quest.call(witness),
+            'if ((%s == 0)) {' % noticed, '    exit;', '};', '%s = 1;' % called,
             '%s = %d;' % (at, k), 'on_event^(-%d, (event_id("T1") + %d), call %s(), 0);'
             % (module.event_id(), REIN_DELAY, arrive)]).split(':')[0] + ']'
         module.initial.append('on_event^(-%d, event_expr((("\\"" + ("Killed finally " + %s.ININame)) + "\\"")), '
@@ -806,7 +1558,9 @@ def stroll_steps(module, short, sector, moves):
         return ('on_event^(-%d, (event_id("T1") + %d), call %s(), 0, %d, event_expr((("\\"" + ("Sector " + (%s.Name + '
                 '" unloaded"))) + "\\"")));' % (number, seconds, step, number // 4, sector))
     every = int(round(ROAM_ROUND / float(len({(s, n) for s, n, _ in moves}))))     # one person at a time, spread over the round
-    step = 'Phrase^[%d]' % module.next['phrase']
+    # the number the step had in the last install, if it was there: taking the next free one instead made the timer call
+    # somebody else's step, and nobody ever roamed
+    step = 'Phrase^[%d]' % module.fixed.get('MkPopRoam_%s::Move' % short, module.next['phrase'])
     body = ['if (!((%s.Loaded == 1))) {' % sector, '    exit;', '};', timer(step, every), 'switch (%s) {' % here]
     for k, (squad_obj, member, place) in enumerate(moves):
         body += ['    when (%d) {' % k,
@@ -839,9 +1593,11 @@ def add(module, layouts, game):
 
     roams = []                                                   # written last: their steps come after all others
     reserves = []                                                # reinforcements: after even those
+    sets = []                                                    # fixed garrisons: after the reinforcements
     for layout in layouts:
         name = layout['name']
-        plan, where = plan_for(data, name), sector_of(game, layout)
+        fixed = garrison_counts(layout) if layout.get('garrison') else None
+        plan, where = plan_for(data, name, fixed), sector_of(game, layout)
         if not plan or not where:
             continue
         game_id, stem, record = where
@@ -857,6 +1613,10 @@ def add(module, layouts, game):
         sector = found[0].strip().rstrip(';')
         short = name[3:] if name.startswith('mk_') else name
         spots, npcs, reasons = [], [], collections.Counter()
+        carry = []                                               # (key, men, squad, role, gun) for loadouts.py
+        small, big = [], []                                      # a fixed garrison's men
+        teams = garrison_squads(layout) if fixed is not None else []
+        teams = {id(spec): team for spec, team in zip(layout['garrison']['posts'], teams)} if teams else {}
         rng = random.Random(name + ' looks')
         if posts or routes:
             faction = data['factions'][plan['faction']]
@@ -865,16 +1625,28 @@ def add(module, layouts, game):
                 side = side_object(module, data, plan['faction'])
             talking = methods('MkPop_' + plan['faction'], faction['lines'])
 
-            def guard(number, count, at):
+            def guard(number, count, at, spec=None):
                 key = 'MkPop_%s_g%02d' % (short, number)
-                squad(module, key, base, talking, side, count, sector, at)
-                weapon, magazine = faction['weapons'][rng.randrange(len(faction['weapons']))]
-                npcs.append((key, faction['name'], 'Bandits/Regular', rng.choice(faction['models']), weapon, magazine))
+                later = bool(spec) and spec['set'] == 'large'
+                obj = None
+                if not later:
+                    obj = squad(module, key, base, talking, side, count, sector, at)
+                role = spec and spec.get('role')
+                weapon, magazine, scope = kit(faction, role, rng)
+                carry.append((key, count, teams[id(spec)] if spec else 'post %d' % ((number - 1) // 3), role,
+                              (weapon, magazine, scope)))
+                npcs.append((key, faction['name'], 'Bandits/Regular', rng.choice(faction['models']), weapon, magazine)
+                            + ((character_extras(spec, scope),) if spec else ()))
+                if spec and later:
+                    big.append((key, count, at, teams[id(spec)], role, holds(spec)))
+                elif spec:
+                    small.append((obj, count, at, teams[id(spec)], role, holds(spec)))
 
-            for k, (pos, look, men, why) in enumerate(posts):
+            for k, post in enumerate(posts):
+                pos, look, men, why = post[:4]
                 at = '%s_g%02d' % (PREFIX, k + 1)
                 spots.append((at, pos, look))
-                guard(k + 1, men, at)
+                guard(k + 1, men, at, post[4] if fixed is not None else None)
                 reasons[why] += men
             for k, (_, men) in enumerate(routes):
                 guard(len(posts) + k + 1, men, ROUTE + ('' if not k else str(k + 1)))
@@ -891,7 +1663,19 @@ def add(module, layouts, game):
                 npcs.append((key, civilians.get('name', 'Townsperson'), 'Std/Civilian', models, None, None))
         entry_points = [p[0] for p in ground['extra'] if p[0].startswith(PREFIX + '_rein_')]
         more = reinforcements_for(plan) if (posts or routes) and entry_points else 0
-        if more:
+        if fixed is not None and (posts or routes):
+            more = fixed['rein']
+            coming = []                                          # the reinforcements: name, men, place, squad, role
+            rein_specs = [p for p in layout['garrison']['posts'] if p['set'] == 'rein']
+            for k, (spec, place) in enumerate(zip(rein_specs, entry_points)):
+                key = 'MkPop_%s_r%02d' % (short, k + 1)
+                weapon, magazine, scope = kit(faction, spec.get('role'), rng)
+                carry.append((key, int(spec.get('men', 1)), teams[id(spec)], spec.get('role'), (weapon, magazine, scope)))
+                npcs.append((key, faction['name'], 'Bandits/Regular', faction['models'][k % len(faction['models'])],
+                             weapon, magazine, character_extras(spec, scope)))
+                coming.append((key, int(spec.get('men', 1)), place, teams[id(spec)], spec.get('role'), holds(spec)))
+            sets.append((short, sector, faction, plan['faction'], bool(plan.get('hostile')), small, big, coming, ground['hunt']))
+        elif more:
             stood = [('MkPop_%s_g%02d' % (short, k + 1), '%s_g%02d' % (PREFIX, k + 1)) for k in range(len(posts))]
             stood += [('MkPop_%s_g%02d' % (short, len(posts) + k + 1), stood[0][1] if stood else entry_points[0])
                       for k in range(len(routes))]
@@ -902,6 +1686,8 @@ def add(module, layouts, game):
             # their character files are written with the others'
             for k in range((more + REIN_SQUAD - 1) // REIN_SQUAD):
                 weapon, magazine = faction['weapons'][k % len(faction['weapons'])]
+                carry.append(('MkPop_%s_r%02d' % (short, k + 1), min(REIN_SQUAD, more - k * REIN_SQUAD), None, None,
+                              (weapon, magazine, None)))
                 npcs.append(('MkPop_%s_r%02d' % (short, k + 1), faction['name'], 'Bandits/Regular',
                              faction['models'][k % len(faction['models'])], weapon, magazine))
         if moves:
@@ -909,11 +1695,14 @@ def add(module, layouts, game):
             squads = [t.strip().rstrip(';') for t in squads]
             roams.append((bool(plan.get('late')), short, sector,
                           [(squads[who // TOWN_GROUP], who % TOWN_GROUP + 1, place) for who, place in moves]))
-        STATE['maps'][name] = {'stem': stem, 'record': record, 'spots': spots, 'npcs': npcs, 'reasons': reasons,
+        table = plan.get('loadout') or (data['factions'][plan['faction']].get('loadout') if carry else None)
+        STATE['maps'][name] = {'kits': loadouts.assign(carry, table) if table else {},
+                               'stem': stem, 'record': record, 'spots': spots, 'npcs': npcs, 'reasons': reasons,
                                'routes': [nodes for nodes, _ in routes], 'places': places + ground['extra'], 'roamers': len({who for who, _ in moves}),
                                'shops': sum(1 for p in places if p[0].startswith(PREFIX + '_in_')),
                                'guards': sum(reasons.values()), 'civilians': len(people), 'reinforcements': more,
-                               'type': plan['type'], 'faction': plan['faction']}
+                               'type': plan['type'], 'faction': plan['faction'],
+                               'sets': None if fixed is None else (fixed['small'], plan['guards'] + fixed['rein'])}
     def add_reserves():
         for short, sector, posts, more, entry_points, faction, key in reserves:
             side, base = SIDES[faction['side']]
@@ -926,6 +1715,9 @@ def add(module, layouts, game):
                 obj = squad(module, 'MkPop_%s_r%02d' % (short, k + 1), base, talking, side, men, sector, at, False)
                 newcomers.append((obj, men, at))
             reinforce_steps(module, short, sector, posts, newcomers)
+        for short, sector, faction, key, hostile, small, big, coming, hunt in sets:
+            garrison_steps(module, data, short, sector, faction, key, methods('MkPop_' + key, faction['lines']),
+                           hostile, small, big, coming, hunt)
     module.late.append(add_reserves)                             # quest.py runs these after every other writer
     late = []
     for added_later, short, sector, moves in roams:
@@ -950,6 +1742,8 @@ def print_counts():
     for name, m in sorted(STATE['maps'].items()):
         print('population: %-18s %-11s guards %2d (%s)  civilians %2d  roaming %2d  shop visitors %d'
               % (name, m['type'], m['guards'], m['faction'] or '-', m['civilians'], m['roamers'], m['shops']))
+        if m.get('sets'):
+            print('population:     fixed garrison: %d for a squad of 1 to 3, %d for 4 or more' % m['sets'])
         if m.get('reinforcements'):
             print('population:     reinforcements %d (%d combatants in all)'
                   % (m['reinforcements'], m['guards'] + m['reinforcements']))
@@ -992,6 +1786,27 @@ def actor(template, name, model, inventory_file, archive, names):
     return text.encode('cp1251')
 
 
+def armed(stock, weapon, magazine, scope=None):
+    """The loaded weapon, with its scope: a copy of the game's that has one already, else one fitted to a bare copy."""
+    if not scope:
+        return stock.item(weapon, magazine)
+    fitted = [b for b in stock.blocks.get(weapon, []) if '"%s"' % scope in b
+              and (not magazine or '"%s"' % magazine in b)]
+    if fitted:
+        best = max(fitted, key=lambda b: (sum(int(b[k + 1]) for k, t in enumerate(b) if t == 'RoundsLeft'), -len(b)))
+        return inv.Item(list(best)).at(0, 0)
+    return stock.item(weapon, magazine, addons=[scope])
+
+
+def with_skills(text, skills):
+    import re
+    for skill, value in (skills or {}).items():
+        text, done = re.subn((r'(?m)^(%s\s+)\d+' % skill).encode(), lambda m: m[1] + str(value).encode(), text)
+        if done != 1:
+            raise SystemExit('the character template has no %s skill' % skill)
+    return text
+
+
 def character_files(game, name):
     m = STATE['maps'].get(name)
     if not m:
@@ -1000,15 +1815,20 @@ def character_files(game, name):
     out = {'Data/InventoryINI/%s' % UNARMED: stock.build({})}
     with zipfile.ZipFile(os.path.join(game, 'Data', 'HardLife.zip')) as z:
         names = {n.upper(): n for n in z.namelist()}
-        for key, who, template, model, weapon, magazine in m['npcs']:
+        for key, who, template, model, weapon, magazine, *more in m['npcs']:
+            more = more[0] if more else {}
             carried = UNARMED
-            if weapon:
+            if key in m['kits']:
+                carried, made = loadouts.file(stock, m['kits'][key])
+                out['Data/InventoryINI/%s' % carried] = made
+            elif weapon:
                 carried = key + '.inv'
-                worn = {inv.HANDS: stock.item(weapon, magazine)}
+                worn = {inv.HANDS: armed(stock, weapon, magazine, more.get('scope'))}
                 if magazine:
                     worn[inv.LEG_LEFT] = stock.item(magazine)
                 out['Data/InventoryINI/%s' % carried] = stock.build(worn)
-            out['Data/ActorsINI/%s.ini' % key] = actor(template, who, model, carried, z, names)
+            text = actor(template, who, model, carried, z, names)
+            out['Data/ActorsINI/%s.ini' % key] = with_skills(text, more.get('skills'))
     return out
 
 

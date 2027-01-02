@@ -127,7 +127,10 @@ def enter(module, door):
 
 
 def _move(town, place):
-    return ['%s.SetSector(%s, %s);' % (storylib.PLAYER, town, storylib.q(place)),
+    """Lines that move the squad.  The loot panel is closed first: what was taken from the ground stays tied to the map until
+    that panel closes, so leaving with it open frees things the player now carries, and the next HasItem crashes."""
+    return storylib.CLEAR_SCREEN + [
+            '%s.SetSector(%s, %s);' % (storylib.PLAYER, town, storylib.q(place)),
             'call Phrase[1286](ObjectRef[21] = %s);' % town]
 
 

@@ -12,7 +12,13 @@ without spaces. Game, work and quest-tool folders come from `--game`, `--work`, 
 |---|---|---|
 | Level source builds | `python kit/build.py <layout> <scratch>` | `cannot be entered: none`; every walking point reachable; turn points `0 of them with no way in`; working doors `0 of them with no walking link through` |
 | Unreachable ground, corners | `python kit/urban_check.py --layout <layout> <scratch>` | `0 walking points cannot be got to`; `0 wall corners in open space without a turn point` |
-| Named places, sight lines | `python kit/check_map.py <layout> <scratch>` | `0 bad`; read the longest lines and break the ones inside the play area |
+| One row at the edge, walls apart | `python kit/edge_check.py <layout>` | `0 map(s) fail` ([AGENT-MAPS.md](AGENT-MAPS.md)) |
+| Nothing solid in anything solid, runs unbroken | `python kit/solids_check.py <layout>` | `0 map(s) fail` (no house in a house, wall or pier; an aqueduct in one line with every arch the same; no building pushed aside by a road) |
+| What it costs to draw | `python kit/weigh.py <layout>` | no single asset out of proportion; compare with the game's own levels, in the script's head |
+| No gap at a turn | `python kit/road_joins.py <layout>` | `0 map(s) fail` (every corner of a road or path is filled) |
+| One surface on the ground | `python kit/floors.py <layout>` | `0 map(s) fail` (no two layers flickering through each other) |
+| Named places | `python kit/check_map.py <layout> <scratch>` | `0 bad`. Its list of long lines is for information: never block a view for its length |
+| Cover along the ways | `python kit/cover_check.py <layout> <scratch> --picture <out.png>` | `0 map(s) fail` ([MAP-BUILD-INSTRUCTIONS.md](MAP-BUILD-INSTRUCTIONS.md), section 3) |
 | Prefabs after changing them | `python kit/urban_check.py [name]`, `python kit/urban_check_props.py [name]` | nothing unreached or bare |
 | Script compiles | `python kit/quest.py <every layout> --no-fixes` (no `--install`) | `built ...HardLife.gen` |
 | Character and inventory files | the command below | every template and item found |
@@ -47,9 +53,10 @@ python kit/check_links.py <map name>
 
 - **"through a shut door the link does not list" must be 0.** The game opens a door only for a link that names it.
   The script exits with an error otherwise.
-- "through a wall": read the names. Loose props and doorframe corners are usually harmless; a house wall is not.
-- The build takes out links longer than 8 m that run through a wall, a rock face or a door wherever shorter links
-  still get there.
+- "through a wall" leaves out links that cross a wall within 12 cm of an edge, and those are real holes. Use
+  `python kit/wall_check.py --installed <map name>`: `0 through something`.
+- The build takes out every link that runs through a wall, a window or a rock face, and links longer than 8 m through
+  a door wherever shorter links still get there.
 - Passing the check is not proof. In the game, order a man through each kind of doorway from far off and watch the
   door open.
 

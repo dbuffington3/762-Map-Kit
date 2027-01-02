@@ -20,6 +20,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import urban_prefabs                      # noqa: F401  (registers the prefabs)
 import assets
 import urban_terrain
+import edge_check
+import walled_edge
 from geom import turn
 from urban_textures import SIGNS, T
 try:
@@ -204,6 +206,52 @@ def along(a, b):
     return math.dist(a, b), math.degrees(-math.atan2(b[1] - a[1], b[0] - a[0]))
 
 
+def wire_runs(roads, plan, half, dry):
+    """Poles along one side of every street, about 27 m apart.  A wire is strung only from a pole that stands to a
+    pole that stands, and never through a house; a pole left without a wire is not set.  (kit/wire_check.py)"""
+    def on_a_road(x, z):            # road_rules would move or drop it later, and the wire would miss it
+        for road in roads:
+            for a, b in zip(road['points'], road['points'][1:]):
+                dx, dz = b[0] - a[0], b[1] - a[1]
+                t = max(0.0, min(1.0, ((x - a[0]) * dx + (z - a[1]) * dz) / max(dx * dx + dz * dz, 1e-9)))
+                if math.dist((x, z), (a[0] + dx * t, a[1] + dz * t)) < road['width'] / 2 + 0.6:
+                    return True
+        return False
+
+    def stands(x, z):
+        return max(abs(x), abs(z)) < half - 3 and not plan.inside(x, z, 0.8) and dry(x, z) and not on_a_road(x, z) \
+            and all(math.dist((x, z), d) > 2.0 for d in plan.doors)
+
+    def clear(p, q):
+        n = int(math.dist(p, q) * 4) + 1
+        return not any(plan.inside(p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n, 0.4)
+                       for k in range(n + 1))
+
+    out = []
+    for road in roads:
+        if road['kind'] not in ('street', 'avenue'):
+            continue
+        for a, b in zip(road['points'], road['points'][1:]):
+            length, yaw = along(a, b)
+            ux, uz = (b[0] - a[0]) / length, (b[1] - a[1]) / length
+            off, t = road['width'] / 2 + 1.7, 9.0
+            poles = []
+            while t < length - 6:
+                for slide in (0.0, 3.0, -3.0, 6.0, -6.0):       # off a side road or a door, not out of the line
+                    x, z = a[0] + ux * (t + slide) - uz * off, a[1] + uz * (t + slide) + ux * off
+                    if stands(x, z):
+                        poles.append((x, z))
+                        break
+                t += 27.0
+            joined = [math.dist(p, q) <= 36.0 and clear(p, q) for p, q in zip(poles, poles[1:])]
+            for k, (x, z) in enumerate(poles):
+                ahead = k < len(joined) and joined[k]
+                if ahead or (k and joined[k - 1]):
+                    span = round(math.dist(poles[k], poles[k + 1]), 2) if ahead else 0.0
+                    out.append(item('utility_pole', x, z, yaw, span=span))
+    return out
+
+
 def paving(out, a, b, width, surface, lift):
     length, _ = along(a, b)
     yaw = math.degrees(math.atan2(b[0] - a[0], b[1] - a[1]))            # its z axis along the way
@@ -287,42 +335,6 @@ def corners_of(x, z, w, d, rot):
         for v in (-d / 2, 0, d / 2):
             dx, dz = turn(u, v, a)
             yield x + dx, z + dz
-
-
-def backdrop(rng, half, roads, out, field=None):
-    """Two rows of scenery blocks just beyond the walking square: the first leaves the streets open, the second
-    closes the view."""
-    def clear(x, z, pad):
-        for road in roads:
-            for (ax, az), (bx, bz) in zip(road['points'], road['points'][1:]):
-                dx, dz = bx - ax, bz - az
-                t = ((x - ax) * dx + (z - az) * dz) / max(dx * dx + dz * dz, 1e-9)
-                if math.dist((x, z), (ax + dx * t, az + dz * t)) < road['width'] / 2 + pad:
-                    return False
-        return True
-
-    for row, (off, deep, tall) in enumerate(((7.0, 11.0, (2, 3)), (25.0, 14.0, (3, 5)))):
-        for side in range(4):
-            end = half + (off + deep / 2 if side % 2 == 0 else -0.5)      # north and south take the corners
-            t = -end
-            while t < end - 4:
-                wide = min(rng.uniform(10.0, 17.0), end - t)
-                mid, t = t + wide / 2, t + wide
-                at = half + off
-                x, z = ((mid, at), (at, mid), (mid, -at), (-at, mid))[side]
-                if row == 0 and not all(clear(x + (s if side % 2 == 0 else 0), z + (0 if side % 2 == 0 else s), 1.0)
-                                        for s in (-wide / 2, 0, wide / 2)):
-                    continue
-                if field:                                   # none in the water or across a cliff
-                    size_ = (wide, deep) if side % 2 == 0 else (deep, wide)
-                    low, high = field.spread(x, z, *size_)
-                    if high - low > 1.0 or any(field.wet(x + u * size_[0] / 2, z + v * size_[1] / 2)
-                                               for u in (-1, 0, 1) for v in (-1, 0, 1)):
-                        continue
-                out.append(item('city_block', x, z, (180, 270, 0, 90)[side], w=r2(wide), d=deep,
-                                storeys=rng.randint(*tall), colour=rng.choice(COLOURS),
-                                ground=rng.choice(('windows', 'shopfront', 'boarded')),
-                                roof='tile' if rng.random() < 0.5 else 'flat', signs=1 if row == 0 else 0))
 
 
 def convert(mock, name=None, overrides=None, keepouts=(), extra=(), scenery=True, seed=7, log=print):
@@ -417,19 +429,7 @@ def convert(mock, name=None, overrides=None, keepouts=(), extra=(), scenery=True
             place.append(item('jungle_tree', x, z, rng.uniform(0, 360), high=r2(rng.uniform(6.5, 8.0))))
 
     # poles and wires down one side of every street, litter against the walls
-    for road in mock['roads']:
-        if road['kind'] not in ('street', 'avenue'):
-            continue
-        for a, b in zip(road['points'], road['points'][1:]):
-            length, yaw = along(a, b)
-            ux, uz = (b[0] - a[0]) / length, (b[1] - a[1]) / length
-            off, t = road['width'] / 2 + 1.7, 9.0
-            while t < length - 6:
-                x, z = a[0] + ux * t - uz * off, a[1] + uz * t + ux * off
-                t += 27.0
-                if max(abs(x), abs(z)) < half - 3 and not plan.inside(x, z, 0.8) and dry(x, z) and \
-                        all(math.dist((x, z), d) > 2.0 for d in plan.doors):
-                    place.append(item('utility_pole', x, z, yaw, span=27.0 if t < length - 6 else 0.0))
+    place += wire_runs(mock['roads'], plan, half, dry)
     litter, tries = 0, 0
     while litter < size // 4 and tries < 3000 and plan.rects:
         tries += 1
@@ -450,8 +450,6 @@ def convert(mock, name=None, overrides=None, keepouts=(), extra=(), scenery=True
     if field:
         place += field.items()
 
-    if scenery:
-        backdrop(rng, half, mock['roads'], place, field)
     place += list(extra)
 
     entries = [[r2(e['at'][0]), r2(max(-half + 4, min(half - 4, e['at'][1])))] for e in mock.get('entries', [])]
@@ -465,9 +463,14 @@ def convert(mock, name=None, overrides=None, keepouts=(), extra=(), scenery=True
         'start': entries[0] if entries else [0, 0], 'entries': entries or [[0, 0]], 'exits': entries or [[0, 0]],
         'place': place,
     }
+    layout.update({k: mock[k] for k in ('place_type', 'open_ground') if mock.get(k)})      # for cover_check.py
     if field:
         layout['plateaus'] = [field.plateau()]
         layout['sheer'] = True                       # the ground drawn every metre; no walking points on cliffs
+    if scenery:                              # the edge: the flat picture, one row of buildings at most, no walls
+        walled_edge.wall_in(layout)          # running through each other (see edge_check.py)
+        edge_check.one_row(layout)
+        edge_check.untangle(layout)
     for line in warnings:
         log('warning: ' + line)
     return layout

@@ -312,6 +312,15 @@ def record(b, x, y, r):
     b.l([(x + r * 1.3, y - r), (x + r * .75, y - r * .2), (x + r * .55, y + r * .1)], (200, 204, 214), r * .1)
 
 
+def candle(b, x, y, r):
+    for dx, top in ((-0.42, 0.05), (0.0, -0.35), (0.42, 0.2)):
+        cx = x + dx * r
+        b.r(cx - r * 0.15, y + top * r, cx + r * 0.15, y + r * 0.8, (250, 240, 214), 6, (120, 80, 40), 3)
+        b.e(cx, y + top * r - r * 0.22, r * 0.11, r * 0.22, (255, 170, 40))
+        b.e(cx, y + top * r - r * 0.17, r * 0.05, r * 0.11, (255, 236, 140))
+    b.r(x - r * 0.72, y + r * 0.8, x + r * 0.72, y + r * 0.92, (176, 128, 60), 4)
+
+
 def _trader(icon, ground, ink, edge, font, line):
     """A plain good design for the smaller trades: picture, kicker, name, a line of what they do."""
     def draw(b, k, m):
@@ -336,6 +345,7 @@ peluqueria = _trader(scissors, (30, 44, 74), (240, 236, 220), (200, 40, 50), 'ab
 zapateria = _trader(shoe, (226, 190, 130), (66, 36, 20), (110, 50, 20), 'alfa', 'CALZADO Y REMIENDOS')
 heladeria = _trader(icecream, (150, 214, 222), (40, 60, 90), (214, 60, 120), 'pacifico', 'PALETAS Y BATIDOS')
 discos = _trader(record, (240, 176, 40), (30, 20, 40), (110, 30, 110), 'bangers', 'RADIOS - PILAS - CASETES')
+cereria = _trader(candle, (96, 28, 34), (252, 232, 190), (150, 100, 40), 'abril', 'VELAS - CIRIOS - PARAFINA')
 pescaderia = _trader(pesca, (20, 70, 100), (230, 244, 250), (20, 140, 170), 'lobster', 'PESCADO FRESCO DEL DIA')
 
 
@@ -516,7 +526,7 @@ TRADES = {   # word of the name: (design, board colour)
     'PALACIO': (municipio, (206, 196, 172)), 'CINE': (cine, (58, 20, 66)),
     'PELUQUERIA': (peluqueria, (30, 44, 74)), 'ZAPATERIA': (zapateria, (226, 190, 130)),
     'HELADERIA': (heladeria, (150, 214, 222)), 'DISCOS': (discos, (240, 176, 40)),
-    'PESCADERIA': (pescaderia, (20, 70, 100)), 'ABASTO': (colmado, (32, 100, 90)), 'RADIOS': (discos, (240, 176, 40)),
+    'PESCADERIA': (pescaderia, (20, 70, 100)), 'CERERIA': (cereria, (96, 28, 34)), 'ABASTO': (colmado, (32, 100, 90)), 'RADIOS': (discos, (240, 176, 40)),
 }
 # other typefaces a shop may have had its name painted in
 FACES = (None, None, 'alfa', 'abril', 'rye', 'lobster', 'anton', 'bangers', 'pacifico')

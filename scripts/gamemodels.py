@@ -158,8 +158,11 @@ def _mesh_text(name, verts, faces, uvs, material, listed=''):
     texture = next((t for t in re.findall(r'"([^"]*)"', listed) if t.lower() == texture), texture)
 
     def rows(values):
-        return ',\n'.join(''.join('%.6f;' % x for x in r) for r in values) + ';'
-    polys = ',\n'.join('3;%d,%d,%d;' % tuple(f) for f in faces) + ';'
+        if not len(values):
+            return ';'
+        row = '%.6f;' * len(values[0])
+        return ',\n'.join([row] * len(values)) % tuple(x for r in values for x in r) + ';'
+    polys = ',\n'.join(['3;%d,%d,%d;' % tuple(f) for f in faces]) + ';'
     return '\n'.join([
         'xof 0302txt 0032', '',
         'Mesh %s {' % name, '%d;' % len(verts), rows(verts), '%d;' % len(faces), polys,

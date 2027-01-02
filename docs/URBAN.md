@@ -120,6 +120,9 @@ It removes the `city_block` pieces outside the square and puts in their place a 
 boards, a flat cut-out picture of the city every 45 m (`city_backdrop`) and painted rooftops on the ground out to
 600 m (`city_ground`).  `"backdrop": true` in the layout then cuts the ground beyond the edge to a few metres.
 
+**One row.**  No side may have more than one row of scenery buildings, and no wall or fence may cross another.
+`python kit/edge_check.py <layout>` checks it and `--fix` puts it right; the build warns.
+
 **Coasts.**  Where water runs along 40 m or more of an edge there is no wall and no picture: flat water
 (`city_sea`) goes on to the horizon.  Two things go wrong without care, both handled by the script: the outermost
 row of the height field is often still land and stands in the water as a thin ridge, and the water pieces do not
@@ -194,6 +197,14 @@ way the game's own levels write them:
   first" (`walk.door_links`).
 - A pane is a `WINDOW` record (`Transparent 1 "windows_black.tga"`). From the decompiled game, a bullet breaks it
   and goes on, and walking is not affected. Whether a man sees through an unbroken pane is unknown.
+- **Nothing level under a window.** For a short move (under 20 m) the game does not use the walk links: it drops
+  rays along the straight line and takes any face flatter than 45 degrees as floor, so a flat waist-high sill is a
+  step up and through the window (seen in play with sills of 0.9 and 1.0 m; chest-high ones held). `_wall` therefore
+  caps a sill with a ridge, and the ledge below slopes. Check with `python kit/window_check.py <layout.json>`; boxes
+  that open are checked with `python kit/stash_check.py <layout.json>`.
+- **A short move can also slip through a plain wall.** When the height underfoot changes by more than about 1.75 cm from
+  one half-metre sample to the next, the game skips the wall that lies next to that change. A target within half a metre
+  behind a wall, on a floor 4 cm above the ground outside, is such a case. `kit/wall_check.py` counts these as `moves`.
 - `"working_doors": [x, z, radius]` in a layout leaves doors further off standing open. The most doors seen in a
   shipped level is 91; whether more is safe is untested. Which doorways should have doors:
   [AGENT-DESIGN.md](AGENT-DESIGN.md#doors).
@@ -220,7 +231,8 @@ it and writes the JSON. Then
     python kit/urban_mockup.py <mockup.json> [<layout.json>] [--name mk_town] [--no-backdrop]
 
 keeps the street plan and footprints, fits a building to each footprint, puts doors only where there is open
-ground outside, and rings the map with scenery blocks beyond the walking square. A script of your own can add
+ground outside, and closes the edge with the flat picture of the city (`walled_edge.py`), with at most one row of
+buildings along any side (`edge_check.py`). A script of your own can add
 pieces through `convert`'s `overrides`, `keepouts` and `extra`.
 
 ### Relief, water and rails

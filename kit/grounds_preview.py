@@ -44,7 +44,7 @@ def built(name, after):
     ground = build.land.Terrain(layout.get('size', 96) / 2.0, seed, [tuple(h) for h in layout.get('hills', [])],
                                 layout.get('peak', 46.0), layout.get('channels', []), layout.get('plateaus', []),
                                 layout.get('relief', []), layout.get('roads', []), layout.get('rough', 1.0))
-    if layout.get('sheer'):
+    if layout.get('sheer') or not ground.level():
         ground.use_drawn(1.0)
     build.lamp_posts.darken(layout)
     placed = build.place_all(layout, ground, random.Random(seed))

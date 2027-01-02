@@ -108,15 +108,23 @@ def _container(p, x0, z0, x1, z1, y0, high, skin, ends=(True, True)):
 # --- buildings -----------------------------------------------------------------------------------------
 def _wall(p, axis, at, a, b, openings, high, skin, base=0.0):
     """A wall along x (axis 0) or z (axis 2) at `at`, from a to b, with openings (from, to, bottom, top)."""
-    def piece(p0, p1, y0, y1):
+    def piece(p0, p1, y0, y1, lid=True):
         if p1 - p0 < 0.02 or y1 - y0 < 0.02:
             return
         x0, x1, z0, z1 = (p0, p1, at - WALL / 2, at + WALL / 2) if axis == 0 else (at - WALL / 2, at + WALL / 2, p0, p1)
-        p.box(x0, z0, x1, z1, base + y0, base + y1, skin)
+        p.box(x0, z0, x1, z1, base + y0, base + y1, skin, lid=lid)
     start = a
     for o0, o1, bottom, top in sorted(openings):
         piece(start, o0, 0, high)
-        piece(o0, o1, 0, bottom)
+        piece(o0, o1, 0, bottom, lid=False)                 # a window sill: ridged, not flat (window_check.py)
+        if bottom > 0.02 and o1 - o0 >= 0.02:
+            ridge_y, y = base + bottom + WALL * 0.6, base + bottom
+            point = lambda u, v, h: (u, h, at + v) if axis == 0 else (at + v, h, u)
+            for side in (-1, 1):
+                q = [point(o0, side * WALL / 2, y), point(o1, side * WALL / 2, y), point(o1, 0.0, ridge_y),
+                     point(o0, 0.0, ridge_y)]
+                facing = (0, WALL / 2, side * WALL * 0.6) if axis == 0 else (side * WALL * 0.6, WALL / 2, 0)
+                p.mesh(skin).poly(q, [(0, 0), ((o1 - o0) / 2.5, 0), ((o1 - o0) / 2.5, 0.06), (0, 0.06)], facing)
         piece(o0, o1, top, high)
         start = o1
     piece(start, b, 0, high)

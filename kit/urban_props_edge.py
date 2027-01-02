@@ -8,6 +8,7 @@ from PIL import Image, ImageDraw
 
 import images
 import textures
+import texture_cache
 import urban_prefabs
 import urban_textures
 import clutter_models
@@ -32,8 +33,8 @@ def _city(n):
     city = Image.new('RGBA', (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(city)
     colours = ('cream', 'white', 'ochre', 'rose', 'terracotta')
-    fronts = {c: Image.open(io.BytesIO(images.png(images.load(textures.MAKERS[urban_textures.T(
-        'facade_wide_windows_' + c)]())))).convert('RGBA').resize((int(6 * PX),) * 2) for c in colours}
+    fronts = {c: Image.open(io.BytesIO(images.png(images.load(texture_cache.paint(urban_textures.T(
+        'facade_wide_windows_' + c)))))).convert('RGBA').resize((int(6 * PX),) * 2) for c in colours}
     foot = h - int(DOWN * PX)
     for haze, tall in ((0.40, (12, 16)), (0.14, (8, 12))):      # a far line, hazier, and a near one
         x = 0

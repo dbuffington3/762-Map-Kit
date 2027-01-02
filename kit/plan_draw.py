@@ -3,9 +3,9 @@
 A plan file holds functions that return a Map, listed in MAPS = [...].  For each map this writes <id>.svg (to look at)
 and <id>.json (what urban_mockup.convert takes), and prints what is wrong with it.  docs/AGENT-TOWN.md.
 """
-import argparse, html, importlib.util, json, math, os, sys
+import argparse, heapq, html, importlib.util, json, math, os, sys
 from collections import deque
-from plan import HALF_COVER, TALL_COVER, SIZES
+from plan import PLACE_TYPES, TALL_COVER
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -290,128 +290,147 @@ def along_edge(m, a, b):
     return any(abs(a[i] - side) < 9 and abs(b[i] - side) < 9 for i, hi in ((0, m.w), (1, m.h)) for side in (0, hi))
 
 
-def long_rays(m, limit):
-    sg, wg = sight_grid(m), walk_grid(m)
-    out = []
-    dirs = [(math.cos(k * math.pi / 36), math.sin(k * math.pi / 36)) for k in range(36)]
-    for y in range(3, sg.h - 2, 5):
-        for x in range(3, sg.w - 2, 5):
-            if wg.at(x, y):
-                continue
-            for dx, dy in dirs:
-                d = 1
-                while True:
-                    nx, ny = x + dx * d, y + dy * d
-                    if not (0 <= nx < sg.w and 0 <= ny < sg.h) or sg.g[int(ny) * sg.w + int(nx)]:
-                        break
-                    d += 1
-                if d > limit:
-                    e = (x + dx * d, y + dy * d)
-                    if not along_edge(m, (x, y), e):
-                        out.append(((x, y), e))
-    return out
+def cheapest(g, start, goal, dear=None):
+    """The cheapest walk between two cells of a walking grid, or None.  dear: {cells that cost four times as much}."""
+    dear = dear or ()
+    best, back, todo = {start: 0.0}, {}, [(0.0, start)]
+    while todo:
+        d, (x, y) = heapq.heappop(todo)
+        if (x, y) == goal:
+            out = [goal]
+            while out[-1] != start:
+                out.append(back[out[-1]])
+            return out[::-1]
+        if d > best[x, y]:
+            continue
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                n = (x + dx, y + dy)
+                if not (dx or dy) or g.at(*n) or g.at(x + dx, y) or g.at(x, y + dy):
+                    continue
+                c = d + math.hypot(dx, dy) * (4 if n in dear else 1)
+                if c < best.get(n, 1e18):
+                    best[n], back[n] = c, (x, y)
+                    heapq.heappush(todo, (c, n))
+    return None
 
 
-def road_at(m, p):
-    """Nearest carriageway under p: (direction in degrees, road) or None."""
-    best = None
-    for r in m.roads:
-        for a, b in zip(r["pts"], r["pts"][1:]):
-            d = seg_dist(p, a, b)
-            if d <= r["width"] / 2 and (best is None or d < best[0]):
-                best = (d, math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])), r)
-    return best
+def free_cell(g, x, y, seen=None):
+    """The open cell nearest to (x, y), of those that `seen` (from flood) has."""
+    r = 30
+    return min(((i, j) for i in range(int(x) - r, int(x) + r + 1) for j in range(int(y) - r, int(y) + r + 1)
+                if not g.at(i, j) and (seen is None or seen[j * g.w + i])), key=lambda c: math.dist(c, (x, y)), default=None)
 
 
-def break_sight(m):
-    """Stall vehicles (or the map's own blockers) across the longest open lines until none passes the limit."""
-    rays = long_rays(m, m.limit)
-    if not rays:
-        return 0
+def cover_report(m):
+    """Walk from every entry to every choke point and objective, twice, and tell where there is nothing to crouch behind
+    within 3 m for longer than the place type allows.  Places nothing, and never looks at how long a view is.  The plan
+    holds no enemies, so this is the simple test, without direction; kit/cover_check.py does the full one on the layout.
+    Returns (lines to print, [[(x, y), ...]] bare stretches to draw)."""
+    limit, _, _, suits = PLACE_TYPES[m.place_type or "town"]
+    limit = m.bare or limit
     g = walk_grid(m)
-    free = sum(flood(g, (int(m.entries[0][0]), int(m.entries[0][1]))))
-    doors = [d["at"] for b in m.blds for d in b["doors"]]
-    votes = {}
-    for a, b in rays:
-        L = math.dist(a, b)
-        for k in range(int(L * .2 / 3), int(L * .8 / 3) + 1):
-            f = k * 3 / L
-            p = (a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f)
-            votes[(int(p[0] // 3), int(p[1] // 3))] = votes.get((int(p[0] // 3), int(p[1] // 3)), 0) + 1
-    placed, tried, n = [], set(), 0
-    taken = [shrink(cover_poly(c), -.6) for c in m.cover]
-    for _ in range(400):
-        if not rays or n >= 90:
-            break
-        best = None
-        for key, v in votes.items():
-            if key not in tried and (best is None or v > votes[best]):
-                best = key
-        if best is None or votes[best] <= 0:
-            break
-        tried.add(best)
-        p = (best[0] * 3 + 1.5, best[1] * 3 + 1.5)
-        if not (4 < p[0] < m.w - 4 and 4 < p[1] < m.h - 4):
-            continue
-        if any(math.dist(p, q) < 19 for q in placed) or any(math.dist(p, (e[0], e[1])) < 9 for e in m.entries):
-            continue
-        if any(math.dist(p, d) < 5 for d in doors) or any(math.dist(p, (c[0], c[1])) < 7 for c in m.chokes):
-            continue
-        road = road_at(m, p)
-        kinds = m.blockers if road or m.blockers[0] not in ("truck", "bus") else ("kiosk", "shed")
-        done = False
-        for i in range(len(kinds)):
-            kind = kinds[(n + i) % len(kinds)]
-            for turn in (28, -28, 0, 60):
-                rot = (road[1] if road else 0) + (turn if road else (turn > 0) * 90)
-                c = dict(kind=kind, at=p, rot=round(rot) % 180, w=None, h=None)
-                if kind == "rubble":
-                    c.update(w=8, h=8, rot=0)
-                elif kind == "tank":
-                    c.update(w=10, h=10)
-                else:
-                    c["w"], c["h"] = SIZES[kind]
-                q = cover_poly(c)
-                s = shrink(q, .2)
-                if any(overlap(s, shrink(b["poly"], -.3)) for b in m.blds) or any(overlap(s, t) for t in taken):
-                    continue
-                if any(overlap(s, seg_rect(a, b, .8)) for w in m.walls for a, b in zip(w["pts"], w["pts"][1:])):
-                    continue
-                if any(overlap(s, w) for w in m.waters) or any(overlap(s, seg_rect(a, b, 1.5)) for r in m.retain_ for a, b in zip(r["pts"], r["pts"][1:])):
-                    continue
-                if any(overlap(s, [(t["x"], t["y"]), (t["x"] + t["w"], t["y"]), (t["x"] + t["w"], t["y"] + t["h"]), (t["x"], t["y"] + t["h"])]) for t in m.stairs_):
-                    continue
-                if any(inside(t, q) for t in m.trees):
-                    continue
-                m.cover.append(c)
-                if kind != "rubble":
-                    g2 = walk_grid(m)
-                    g2.fill(q)
-                    now = sum(flood(g2, (int(m.entries[0][0]), int(m.entries[0][1]))))
-                    if now < free - len([1 for v in g2.g if v]) + len([1 for v in g.g if v]) - 40:
-                        m.cover.pop()
+    hide = Grid(m.w, m.h)                                   # what one can crouch behind
+    lines = []                                              # what a new piece can stand in line with: (what, a, b, metres off)
+    for b in m.blds:
+        hide.fill(b["poly"])
+        lines += [("wall of a building", p, q, .8) for p, q in zip(b["poly"], b["poly"][1:] + b["poly"][:1])]
+    for wl in m.walls:
+        for a, b in zip(wl["pts"], wl["pts"][1:]):
+            if wl["kind"] != "fence":                       # one is shot through a fence
+                hide.line(a, b, 1.0)
+            lines.append((wl["kind"], a, b, .8))
+    for c in m.cover:
+        if c["kind"] != "bench":
+            hide.fill(cover_poly(c))
+    for r in m.roads:
+        lines += [("kerb", a, b, r["width"] / 2 + .6) for a, b in zip(r["pts"], r["pts"][1:])]
+    disc = [(i, j) for i in range(-3, 4) for j in range(-3, 4) if i * i + j * j <= 9]
+    near = bytearray(g.w * g.h)
+    for y in range(g.h):
+        for x in range(g.w):
+            if hide.g[y * g.w + x]:
+                for i, j in disc:
+                    if 0 <= x + i < g.w and 0 <= y + j < g.h:
+                        near[(y + j) * g.w + x + i] = 1
+    zones = [(z["name"], z["at"][0], z["at"][1], z["at"][0] + z["w"], z["at"][1] + z["h"]) for z in m.open_ground]
+
+    def zone(p):
+        return next((n for n, x0, y0, x1, y1 in zones if x0 <= p[0] <= x1 and y0 <= p[1] <= y1), None)
+
+    def fits(p):
+        """May a piece stand here: not on open ground, in a building or in the road?"""
+        return not zone(p) and not g.at(*p) and not any(
+            seg_dist(p, a, b) < r["width"] / 2 for r in m.roads for a, b in zip(r["pts"], r["pts"][1:]))
+
+    out, red, told = [], [], set()
+    goals = [("choke %d" % n, x, y) for n, (x, y, _) in enumerate(m.chokes, 1)]
+    goals += [("objective %s" % note, x, y) for x, y, note in m.objectives]
+    if not goals:
+        out.append("cover: no choke points or objectives in the plan, so no ways to look at")
+    for k, (ex, ey, lab) in enumerate(m.entries, 1):
+        a = free_cell(g, ex, ey)
+        seen = flood(g, a) if a else None
+        for what, gx, gy in goals:
+            b = free_cell(g, gx, gy, seen)
+            first = a and b and cheapest(g, a, b)
+            if not first:
+                out.append("entry %d to %s: no way" % (k, what))
+                continue
+            dear = {(x + i, y + j) for x, y in first[::4] for i in range(-15, 16) for j in range(-15, 16)
+                    if i * i + j * j < 225}
+            second = cheapest(g, a, b, dear)
+            apart = sum(min(math.dist(p, q) for q in first[::2]) >= 15 for p in second)
+            ways = [("direct", first)]
+            if apart < len(second) / 2:
+                out.append("entry %d to %s: no flank (the second way is within 15 m of the first for %d%% of its length)"
+                           % (k, what, 100 - 100 * apart // len(second)))
+            else:
+                ways.append(("flank", second))
+            for role, way in ways:
+                run = []
+                for p in way + [None]:
+                    if p and not near[p[1] * g.w + p[0]] and not zone(p):
+                        run.append(p)
                         continue
-                    g, free = g2, now
-                placed.append(p)
-                taken.append(shrink(q, -.6))
-                n += 1
-                done = True
-                break
-            if done:
-                break
-        if done:
-            left = []
-            for a, b in rays:
-                if any(seg_cross(a, b, q[i - 1], q[i]) for i in range(len(q))):
-                    L = math.dist(a, b)
-                    for k in range(int(L * .2 / 3), int(L * .8 / 3) + 1):
-                        f = k * 3 / L
-                        key = (int((a[0] + (b[0] - a[0]) * f) // 3), int((a[1] + (b[1] - a[1]) * f) // 3))
-                        votes[key] -= 1
-                else:
-                    left.append((a, b))
-            rays = left
-    return n
+                    long = sum(math.dist(q, r) for q, r in zip(run, run[1:]))
+                    key = run and tuple(v // 4 for v in run[0] + run[-1])
+                    if long > limit and key not in told and (key[2:] + key[:2]) not in told:
+                        told.add(key)
+                        red.append(run)
+                        out.append("bare %d m, %d allowed: entry %d to %s, %s, (%d,%d) to (%d,%d)"
+                                   % (long, limit, k, what, role, *run[0], *run[-1]))
+                        many = min(3, max(1, math.ceil(long / 9) - 1))
+                        for n in range(1, many + 1):
+                            p2 = run[len(run) * n // (many + 1)]
+                            out.append("    low cover " + beside(lines, p2, fits))
+                    run = []
+    if red:
+        out.append("low cover that belongs here (%s): %s" % (m.place_type or "no place type set, so as in a town", suits))
+        out.append("nothing was placed: choose, and put it in the plan")
+    for c in m.cover:
+        if zone(c["at"]):
+            out.append("%s at (%.0f,%.0f) stands on open ground: %s" % (c["kind"], *c["at"], zone(c["at"])))
+    return out, red
+
+
+def beside(lines, p, fits):
+    """Where a piece near p would stand in line with the nearest kerb or wall, in words."""
+    best = None
+    for what, a, b, off in lines:
+        L = math.dist(a, b)
+        if L < 1:
+            continue
+        u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+        t = max(0, min(L, (p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1]))
+        side = 1 if (p[1] - a[1]) * u[0] - (p[0] - a[0]) * u[1] >= 0 else -1
+        q = (a[0] + u[0] * t - u[1] * off * side, a[1] + u[1] * t + u[0] * off * side)
+        d = math.dist(p, q)
+        if (best is None or d < best[0]) and fits(q):
+            best = (d, q, what, round(math.degrees(math.atan2(u[1], u[0]))) % 180)
+    if best is None or best[0] > 12:
+        return "near (%d,%d): no kerb or wall within 12 m, so start a row or a planted bed" % p
+    return "at (%.0f,%.0f), along the %s, turned %d" % (*best[1], best[2], best[3])
 
 
 # ---------------------------------------------------------------- SVG
@@ -476,7 +495,8 @@ def attrs(a):
     return " ".join('%s="%s"' % (k.replace("_", "-"), v) for k, v in a.items())
 
 
-def draw(m, sight):
+def draw(m, sight, bare=()):
+    """bare: the stretches with no cover that cover_report() found, drawn in red."""
     v = Svg(m)
     s = v.s
     mw, mh = v.X(m.w) - v.ox, v.Y(0) - v.oy
@@ -603,6 +623,11 @@ def draw(m, sight):
             v.line([(x - u[0] * h, y - u[1] * h), (x + u[0] * h, y + u[1] * h)], stroke="#c2261a", stroke_width=1.4)
     for x, y in m.trees:
         add('<circle cx="%s" cy="%s" r="%.1f" fill="#5f8a45" fill-opacity=".72" stroke="#38572a"/>' % (v.X(x), v.Y(y), 2.1 * s))
+    for z in m.open_ground:
+        (x, y), w, h = z["at"], z["w"], z["h"]
+        v.poly([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], fill="none", stroke="#7a3fa0", stroke_width=2, stroke_dasharray="10 5")
+    for run in bare:
+        v.line([(x + .5, y + .5) for x, y in run], stroke="#e0140a", stroke_width=3.5, stroke_linecap="round")
     # ---- text: entries and chokes first (fixed), then names, floors, streets
     for n, (x, y, note) in enumerate(m.chokes, 1):
         v.fits(v.X(x), v.Y(y), 18, 18, force=True)
@@ -724,6 +749,10 @@ def draw(m, sight):
     key('<path d="M$x %d h24" stroke="#9a6b35" stroke-dasharray="7 4"/>' % (y + 6), "contour")
     key('<circle cx="%s" cy="%s" r="7" fill="#1f5fbf"/>' % (x + 12, y + 6), "squad entry (S)")
     key('<circle cx="%s" cy="%s" r="7" fill="#c2261a"/>' % (x + 12, y + 6), "likely chokepoint")
+    if bare:
+        key('<path d="M$x %d h24" stroke="#e0140a" stroke-width="3.5"/>' % (y + 6), "no cover for too long")
+    if m.open_ground:
+        key(box + 'fill="none" stroke="#7a3fa0" stroke-width="2" stroke-dasharray="6 3"/>', "open ground, on purpose")
     y += 8
     for n, (cx, cy, note) in enumerate(m.chokes, 1):
         words, line, first = note.split(), "", True
@@ -768,7 +797,10 @@ def export(m, sight):
             slopes=[dict(at=P(s["at"]), uphill=s["up"], note=s["z"]) for s in m.slopes]),
         labels=[dict(at=P((x, y)), text=t) for x, y, t in m.labels],
         entries=[dict(at=P((x, y)), label=l) for x, y, l in m.entries],
-        chokepoints=[dict(at=P((x, y)), note=n) for x, y, n in m.chokes])
+        chokepoints=[dict(at=P((x, y)), note=n) for x, y, n in m.chokes],
+        **({"place_type": m.place_type} if m.place_type else {}),
+        open_ground=[dict(name=z["name"], why=z["why"], area=P(z["at"]) + P((z["at"][0] + z["w"], z["at"][1] + z["h"])))
+                     for z in m.open_ground])
 
 
 def main():
@@ -789,16 +821,17 @@ def main():
     for m in maps:
         if only and m.id not in only:
             continue
-        break_sight(m)                                      # stalls vehicles across over-long sight lines
-        break_sight(m)
         problems = check(m)
         sight, a, b = longest_sight(m)
         print(m.id, m.name, "| blds %d, sight %d (%d,%d)->(%d,%d)" % (len(m.blds), sight, *a, *b),
               "| problems %d" % len(problems))
         for p in problems[:25]:
             print("     ", p)
+        report, bare = cover_report(m)                      # says where cover is missing; the author places it
+        for p in report:
+            print("     ", p)
         with open(os.path.join(args.out, m.id + ".svg"), "w", encoding="utf-8") as f:
-            f.write(draw(m, sight))
+            f.write(draw(m, sight, bare))
         with open(os.path.join(args.out, m.id + ".json"), "w", encoding="utf-8") as f:
             json.dump(export(m, sight), f, separators=(",", ":"))
 

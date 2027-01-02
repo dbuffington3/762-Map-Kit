@@ -12,6 +12,7 @@ import re
 import zipfile
 
 import inventory as inv
+import loadouts
 from quest import LOG, PLAYER, STD_SUBJECT, attack, call, declare, make_group, q
 
 MERC = 'Object[781]'                # the class of every mercenary that can be hired
@@ -21,6 +22,26 @@ MERC_COMMENTS = ('LightWound MediumWound BadWound CannotMove NoEnergy WakeupAfte
                  'ConfirmOrder').split()
 MERC_EVENTS = ['ContractStarted', 'ContractFinished', 'WarnAboutContractHour', 'WarnAboutContractDay',
                'CheckPersonalRelations']
+
+# Before a script opens a conversation window.  A window that opens while the inventory is up leaves the inventory drawn
+# over it, and neither its X nor its key works until the talk ends; the number keys still pick replies.  No script
+# function closes the inventory itself.  This one, which the game's own scripts use, closes the loot panel beside it.
+CLEAR_SCREEN = ['DoLua("pcall(Engine.HideGround)");']
+
+
+def talk_check(in_fights):
+    """The check of a character's conversation.  The usual one (Phrase[2], from the game) refuses while the player has an
+    enemy on the map, and the click then does nothing.  in_fights: for people the story needs to be talked to."""
+    return '(%s.Live == 1)' % PLAYER if in_fights else '(call Phrase[2]() == 0)'
+
+
+def steady(text):
+    """A character file's text with the side type Soldier, as some of the game's own village heads have.  In a fight the
+    engine makes every Civilian run from anyone not a friend, or a shot, within 7 m.  Still neutral and, without a weapon, harmless."""
+    text, done = re.subn(r'(?m)^(SideType\s+)Civilian\b', r'\1Soldier', text, count=1)
+    if not done:
+        raise SystemExit('a character file without the side type Civilian')
+    return text
 
 
 # --- script text -----------------------------------------------------------------------------------------------
@@ -124,7 +145,7 @@ class Story:
 
     def _phrase(self, number, name, lines, ints, objs, log):
         body = ([LOG % name] if log else []) + list(lines)
-        self.module.top.append('phrase %s "%s" [locals: ints=%d, strs=0, objs=%d] {\n%s\n}\n'
+        self.module.top.append('phrase %s "%s" [locals: ints=0, strs=%d, objs=%d] {\n%s\n}\n'
                                % (number, name, ints, objs, '\n'.join('    ' + line for line in body)))
 
     def do(self, name):
@@ -151,13 +172,14 @@ class Story:
         obj = 'Object^[%d:%s]' % (self.module.take('objects'), key)
         return obj
 
-    def _room(self, obj, key):
+    def _room(self, obj, key, in_fights=False):
         """The conversation room: its name is the Room line of the character's .ini, <key>Room."""
         self.module.rooms.append((key + 'Room', self.module.take('room')))
         self.module.top.append(
             '%s;\n\nsection check: (StringFlag[0:CurrentRoom] == "%s") {\n'
-            '    conv %d [locals: ints=0, strs=0, objs=0]\n    check: (call Phrase[2]() == 0)\n'
-            '    {\n        %s.MainConv();\n    }\n}\n' % (obj, (key + 'Room').upper(), self.module.take('conv'), obj))
+            '    conv %d [locals: ints=0, strs=0, objs=0]\n    check: %s\n'
+            '    {\n        %s.MainConv();\n    }\n}\n'
+            % (obj, (key + 'Room').upper(), self.module.take('conv'), talk_check(in_fights), obj))
 
     def _lists(self, key, names=('Quests', 'QuestRelations', 'MyFriends', 'MyEnemies')):
         return [(2, field, 'ref(List^[%d:%s.%s])' % (self.module.take('lists'), key, field)) for field in names]
@@ -170,7 +192,7 @@ class Story:
     def person(self, obj, key, place=None, main=None, greeting=None):
         """A character standing at a place of game.places.  place None: registered but on no map (see place_now).
         main: a talk() reference.  greeting: one line and an end, instead of a conversation."""
-        self._room(obj, key)
+        self._room(obj, key, in_fights=bool(main))
         methods = [('MainConv', main)] if main else []
         if greeting:
             methods.append(('PrintGreetings', self.phrase('%s::PrintGreetings' % key, [say(greeting)])))
@@ -274,8 +296,9 @@ class Files:
                 raise SystemExit('the game has no %s' % path)
             return z.read(names[path.upper()]).decode('cp1251')
 
-    def actor(self, key, template, name, inventory_file, model=None):
+    def actor(self, key, template, name, inventory_file, model=None, calm=False):
         """Data/ActorsINI/<key>.ini: a game character file with our name, inventory, room and (if given) model.
+        calm: see steady(); for unarmed people the story needs to be talked to.
         template: a path under ActorsINI without .INI, for example 'HoseMendosa' or 'Bandits/Regular'."""
         text = self._read('ActorsINI/%s.INI' % template)
         changes = [(r'(?m)^(Name\s+)"[^"]*"', q(name)), (r'(?m)^(Default_Hint_Name\s+)"[^"]*"', q(name)),
@@ -289,7 +312,7 @@ class Files:
                                  lambda m: 'Actor  "%s"\r\n' % model, text, count=1)
             if not done:
                 raise SystemExit('%s has no Actor line' % template)
-        self.out['Data/ActorsINI/%s.ini' % key] = text.encode('cp1251')
+        self.out['Data/ActorsINI/%s.ini' % key] = (steady(text) if calm else text).encode('cp1251')
 
     def gear(self, inventory_file, worn, keep=None):
         """Data/InventoryINI/<inventory_file>: worn is {pocket or pin: item or [items]} (kit/inventory.py)."""
@@ -314,8 +337,19 @@ class Files:
             self.gear('Preset/Player%d_Inv.inv' % k, worn,
                       keep=self.stock.kept_items('INVENTORYINI/PRESET/PLAYER%d_INV.INV' % k))
 
-    def soldier(self, key, name, weapon, magazine=None, template='Bandits/Regular', model=None, extra=None):
-        """A squad's character file and what it carries: the weapon in hand and a spare magazine."""
+    def soldier(self, key, name, weapon=None, magazine=None, template='Bandits/Regular', model=None, extra=None,
+                loadout=None, rich=0.0, role=None):
+        """A squad's character file and what it carries.  loadout: a table of kit/loadouts.py ('police', 'security'...),
+        which gives guns, spare magazines, armour and sidearms that grow with the game's level; rich: the share of the
+        squad's men with the best gear (1 for a squad of one who is to have it).  Without it: the weapon and a spare
+        magazine."""
+        if loadout:
+            if weapon or magazine or extra:
+                raise SystemExit('%s: a loadout already says what he carries' % key)
+            carried, made = loadouts.file(self.stock, loadouts.Kit(loadout, float(rich), role))
+            self.actor(key, template, name, carried, model)
+            self.out['Data/InventoryINI/%s' % carried] = made
+            return
         self.actor(key, template, name, key + '.inv', model)
         worn = {inv.HANDS: self.stock.item(weapon, magazine)}
         if magazine:

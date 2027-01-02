@@ -155,12 +155,12 @@ def flowers(kind):
 
 def hedge():
     """Solid clipped foliage for hedge bodies."""
-    img = _shade(_solid((52, 80, 36)), (_fbm(391, 8, 4) - 0.5) * 50)
+    img = _shade(_solid((56, 70, 40)), (_fbm(391, 8, 4) - 0.5) * 50)
     rng = np.random.default_rng(392)
     for _ in range(1100):
         x, y = rng.integers(0, SIZE, 2)
         _rect(img, x, y, x + rng.integers(3, 8), y + rng.integers(2, 5),
-              np.clip(np.array((70, 108, 44)) + rng.normal(0, 26), 0, 255))
+              np.clip(np.array((76, 92, 54)) + rng.normal(0, 24), 0, 255))
     return _tga(img)
 
 

@@ -16,6 +16,8 @@ import collections
 import math
 import struct
 
+import numpy as np
+
 import autocorners                                   # walk.py puts scripts/ on the path
 from walk import CORNER, PLAIN, link_record
 EDGE = 0.35          # points stay this far inside a deck's sides (the rails stand on the edge)
@@ -107,6 +109,35 @@ class Graph:
                 return True
         return False
 
+    def stairs_near(self):
+        """A function of two points: may closed_below() be true anywhere between them?  (No is certain.)  The 1 m
+        squares that flights of stairs touch are added up, so that a box of any size is one look."""
+        boxes = []
+        for d in self.decks:
+            if d.sloped:
+                r = d.width / 2 + 0.25
+                (x0, x1), (z0, z1) = sorted((d.a[0], d.b[0])), sorted((d.a[2], d.b[2]))
+                boxes.append((x0 - r, x1 + r, z0 - r, z1 + r))
+        if not boxes:
+            return lambda a, b: False
+        x0, z0 = math.floor(min(b[0] for b in boxes)), math.floor(min(b[2] for b in boxes))
+        wide, deep = math.floor(max(b[1] for b in boxes)) - x0 + 1, math.floor(max(b[3] for b in boxes)) - z0 + 1
+        there = np.zeros((wide + 1, deep + 1), int)
+        for bx0, bx1, bz0, bz1 in boxes:
+            there[math.floor(bx0) - x0 + 1:math.floor(bx1) - x0 + 2, math.floor(bz0) - z0 + 1:math.floor(bz1) - z0 + 2] = 1
+        total = there.cumsum(0).cumsum(1).tolist()
+
+        def near(a, b):
+            ax, bx, az, bz = a[0], b[0], a[2], b[2]
+            if ax > bx:
+                ax, bx = bx, ax
+            if az > bz:
+                az, bz = bz, az
+            i0, i1 = max(0, int(ax - x0)), min(wide, int(bx - x0) + 1)
+            j0, j1 = max(0, int(az - z0)), min(deep, int(bz - z0) + 1)
+            return i0 < i1 and j0 < j1 and total[i1][j1] - total[i0][j1] - total[i1][j0] + total[i0][j0] > 0
+        return near
+
     def supported(self, a, b):
         """Is there a deck under every step of a-b?  (a, b are (x, y, z).)"""
         for x, y, z in _samples(a, b):
@@ -181,9 +212,13 @@ def add_decks(points, links, decks, world, tris, spacing=1.0, stair_spacing=0.6)
     for k, (x, z, normals, number, flags) in enumerate(points):
         if not g.closed_below(x, z):
             new[k] = g.add((x, height(x, z), z), normals, number, flags)
+    stairs = g.stairs_near()
     for k, k2 in new.items():
         for j in links[k]:
-            if j in new and not any(g.closed_below(x, z) for x, _, z in _samples(g.pos[k2], g.pos[new[j]])):
+            if j not in new:
+                continue
+            a, b = g.pos[k2], g.pos[new[j]]
+            if not (stairs(a, b) and any(g.closed_below(x, z) for x, _, z in _samples(a, b))):
                 g.links[k2][new[j]] = 0
     ground = len(g.pos)
 

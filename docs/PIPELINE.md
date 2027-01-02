@@ -80,6 +80,33 @@ neck, 7 left shoulder, 8 right shoulder, 9 body armour, 10 and 11 legs; 12 belt,
 pockets 59 (holster) and 60 (magazines) and pouch place 17; `Ammo Cartouche6` 81 to 86; `VestNew` 31 and 32, 37,
 33 to 36, 38 and 39. A file holds 16 lists, one per game level.
 
+### What enemies carry
+
+`kit/loadouts.py` holds tables for seven kinds of soldier: `police`, `army`, `security` (a company's guards), `bandits`,
+`militia`, `watchmen` and `doormen`. Each has five tiers, for game levels 1-2, 3-4, 5-7, 8-10 and 11-16. The game
+reads the list for its own level when a man is created, and picks one of that level's 12 lists by chance, each as
+likely as the next (the weight written after a list's name is not used). So one file, `MkKit_<table>_r<n>.inv`,
+serves every squad of a kind; `n` of its 12 lists are "rich" men.
+
+- A man has a gun and 3 to 5 spare magazines (3 boxes for a machine gun), and by the table's share a sidearm with two
+  magazines, a vest and a helmet. A grenade and a bandage are each there one time in four; the game rolls that.
+- A rich man has the table's best gun with a sight, laser or light, and better armour. A squad of three or more has
+  one, of five or more two. Where one character file serves a group too big for that, its men get the chance instead,
+  so such a squad can have none or more. Marksmen and machine gunners keep the gun their role names.
+- A gun keeps its own butt. Magazines are filled with the rounds the game puts in them most often.
+- Things are packed into pockets by size. One that does not fit stops the build; nothing is left out quietly.
+
+| Where | How to ask for it |
+|---|---|
+| Guards of `population.py` | `"loadout": "police"` in a faction; in a map's entry it overrides the faction's. Without it: the old single gun |
+| Squads of a story | `f.soldier(key, name, model=.., loadout='security', rich=1, role='rifle')` |
+| `"enemies"` and `"visit_foes"` of `quest.py` | `bandits` unless the quest (or `game`) has `"loadout"`; `"game"` keeps the game's own kit |
+
+After changing a table run `python kit/loadout_check.py --population people.json --wages 9000`. It reads the finished
+files back and checks names, magazines, calibres, mounts and pockets, in the plain game and with the mods now switched
+on, then prints what a dealer pays. A dealer pays the list price divided by his `PriceCoeff` (4 by default here), times
+the condition; damaged armour brings less. The sums are for everything on every man, which no squad can carry.
+
 A starting kit for the player replaces the eight `InventoryINI\Preset\Player<n>_Inv.inv` files while installed.
 
 ## Maps that are not on the world map

@@ -193,6 +193,11 @@ affects only what your own side hears (the question marks).
 that long. Above Easy, if the unit cannot see the spot it may replace it with the position of an enemy within
 15 m, even one it has not seen (`HandleInspectPointPPlan` 5ebd20). **[I]**
 
+In practice a loud shot across open ground makes most groups only **turn and look**; they walk there when there is
+no straight walk. **[V]** A man remembers a sound for 3 s (`CanHear(listener, source)` in scripts). A script gets no event
+for a shot; it can only ask `CanHear`. Loud and suppressed are told apart by distance: nothing but an unsuppressed
+shot is heard from more than 40 m. **[V]**
+
 A near miss makes a "bullet nearby" sound only for your selected fighter. **[V]**
 
 ## 4. Alert and group reaction
@@ -201,13 +206,22 @@ A near miss makes a "bullet nearby" sound only for your selected fighter. **[V]*
 
 - **First contact:** the observer drops what he is doing and takes a 6 s *encountered* emergency plan (shoot at
   once, no grenade). Friends within 5 m who can see the enemy join at once.
+- On the **first** sighting the function returns before it tells the other groups; later sightings are passed on. **[V]**
 - The sighting is passed to **all other groups of the side**, and to allied AI sides that are hostile to the
   target.
 - **Shot at or hit by someone unseen:** an *alert* emergency plan, spread to the same side within about 31 m
-  who are searching or idle.
+  who are searching or idle. Only a man who is **alive after the hit** raises it: a clean kill alarms nobody
+  (`BulletHitFinally` 5aa8a0). **[V]**
 - **Bodies:** a dead or unconscious friend is noticed by a living soldier within 25 m who has a line of sight,
   checked once a second. The group gathers: one runs to the body, waits 1 to 3 s and the others keep station
   (`AICycleSoldiers` 5cced0, `GatherAtPointPlan::Execute` 5e1870).
+
+Sharing goes by **side**, not by script squad: all men with the same enemies are one side (`ReBuildSides` 6b5ab0).
+**[V]** Each `RebuildAttitudes` makes the sides and groups anew and wipes their plans, so call it seldom.
+
+"Battle start" is thrown as soon as a side at war with the player is on the map, without anybody having seen anybody
+(`SAutoSaveManager::Tick` 6e8090, `GetEnemyCount`); the game also saves by itself then. **[V]** Nothing turns a
+neutral man hostile by distance. **[I]**
 
 The *alert* plan (`CreateEnemyAlertEmergencyPlan` 5d66c0) **[V]**: the unit takes the shooter's position with an
 error of up to about 10% of the distance. Against a working suppressor it may fail to work out where the fire

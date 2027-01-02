@@ -9,11 +9,17 @@ import math
 import random
 
 import assets
+import vehicles
 
 BLOCKS = ('barricade', 'sandbag', 'hedgehog', 'wire_coil', 'checkpoint', 'boom_gate', 'roadblock')
 FLAT = ('paving', 'city_ground', 'city_backdrop', 'terrain_', 'garden_border', 'manhole', 'rubbish')
 WALLS = ('wall', 'fence', 'railing')
-CARS = ('box_truck', 'car_', 'game_car', 'benz', 'pickup', 'truck', 'burnt_car', 'fit_bus', 'bus', 'jeep', 'ural', 'uaz')
+SPANS = ('roof_link',)                        # a footbridge crosses the road overhead: its posts do not move it
+RUNS = ('aqueduct_pier', 'arch_fill')        # one piece pushed aside breaks the whole run: move the road instead
+# by exact name: a prefix would take bus_shelter for a bus and game_cargo_bin for a car
+CARS = frozenset(vehicles.MILITARY + vehicles.CARS + vehicles.LORRIES
+                 + ('box_truck', 'benz', 'pickup', 'truck', 'burnt_car', 'fit_bus', 'bus', 'jeep', 'police'))
+CAR_PREFIXES = ('car_', 'game_car_')
 PARK = 0.25                                 # between a parked car and the edge of the road
 EDGE = 2.0                                  # walls this close to the map's edge are the town's boundary
 
@@ -38,6 +44,12 @@ def _boxes(item):
     """The item's solid boxes about its own middle: [(cx, cz, hx, hz, yaw)]; [] if nothing there blocks."""
     piece = assets.ASSETS[item['asset']](random.Random(0), **item.get('options', {}))
     return [(s.cx, s.cz, s.hx, s.hz, s.yaw) for s in piece.solids if s.y1 > 0.3 and s.y0 < 2.5]
+
+
+def _long_axis(boxes):
+    """0 if the item is long along its own z (most vehicles), a quarter turn if along x (the bus)."""
+    x0, z0, x1, z1 = _box(list(_points(boxes, 0.0, 0.0, 0.0)))
+    return math.pi / 2 if x1 - x0 > z1 - z0 else 0.0
 
 
 def _points(boxes, x, z, yaw, step=0.4):
@@ -81,7 +93,7 @@ def apply(layout, report=None):
     walked = any('sidewalk' in (r.get('surface') or '') for r in layout.get('roads', []))
 
     def is_car(name):
-        return name.startswith(CARS)
+        return name in CARS or name.startswith(CAR_PREFIXES)
 
     def margin(name):                           # a shed stands behind the sidewalk, not on it
         return 2.0 if walked and name.startswith('shed') else 0.0
@@ -94,7 +106,8 @@ def apply(layout, report=None):
                 return False
             if any(d < w / 2 - 1.35 for a, b, w, d in on):
                 return True
-            return any(abs(math.sin(yaw - math.atan2(b[0] - a[0], b[1] - a[1]))) > 0.2 for a, b, w, d in on)
+            along = yaw + _long_axis(boxes)
+            return any(abs(math.sin(along - math.atan2(b[0] - a[0], b[1] - a[1]))) > 0.2 for a, b, w, d in on)
         return any(_near(p, a, b)[0] < w / 2 + margin(name)
                    for p in _points(boxes, x, z, yaw) for a, b, w in roads)
 
@@ -104,7 +117,7 @@ def apply(layout, report=None):
     for item, name, boxes, box in info:
         x, z = item['at']
         yaw = math.radians(item.get('yaw', 0))
-        if (not boxes or item.get('roadblock') or any(k in name for k in BLOCKS)
+        if (not boxes or item.get('roadblock') or name in RUNS or name in SPANS or any(k in name for k in BLOCKS)
                 or not intrudes(name, boxes, x, z, yaw)):
             keep.append(item)
             continue
@@ -124,23 +137,34 @@ def apply(layout, report=None):
         nx, nz = -dz, dx
         _, q = _near((x, z), a, b)
         side = 1 if (x - q[0]) * nx + (z - q[1]) * nz >= 0 else -1
-        turned = math.atan2(dx, dz) + (0 if side < 0 else math.pi) if is_car(name) else yaw
-        local = list(_points(boxes, 0.0, 0.0, turned))
-        across = max(abs(px * nx + pz * nz) for px, pz in local)
-        offset = w / 2 - across - PARK if is_car(name) else w / 2 + margin(name) + across + 0.3
-        spot = None
-        for slide in (0, 3, -3, 6, -6, 9, -9, 12, -12, 18, -18, 24, -24):
-            for s in (side, -side):
-                heading = turned if s == side or not is_car(name) else turned + math.pi
-                nxp, nzp = q[0] + dx * slide + nx * s * offset, q[1] + dz * slide + nz * s * offset
-                there = list(_points(boxes, nxp, nzp, heading))
-                new = _box(there)
-                if (max(abs(v) for v in new) < half - 1.0 and not intrudes(name, boxes, nxp, nzp, heading)
-                        and not any(_meets(new, t) for t in taken)):
-                    spot = (nxp, nzp, heading, new)
-                    break
-            if spot:
-                break
+        turned = math.atan2(dx, dz) - _long_axis(boxes) + (0 if side < 0 else math.pi) if is_car(name) else yaw
+        def _place(turned, kerb):
+            local = list(_points(boxes, 0.0, 0.0, turned))
+            across = max(abs(px * nx + pz * nz) for px, pz in local)
+            offset = w / 2 - across - PARK if kerb else w / 2 + margin(name) + across + 0.3
+            for slide in (0, 3, -3, 6, -6, 9, -9, 12, -12, 18, -18, 24, -24):
+                for s in (side, -side):
+                    heading = turned if s == side or not is_car(name) else turned + math.pi
+                    nxp, nzp = q[0] + dx * slide + nx * s * offset, q[1] + dz * slide + nz * s * offset
+                    there = list(_points(boxes, nxp, nzp, heading))
+                    new = _box(there)
+                    if (max(abs(v) for v in new) >= half - 1.0 or any(_meets(new, t) for t in taken)):
+                        continue
+                    if (kerb or not is_car(name)) and intrudes(name, boxes, nxp, nzp, heading):
+                        continue
+                    # a vehicle with no room at the kerb: all of it off the road
+                    if not kerb and is_car(name) and any(_near(p, a, b)[0] < w / 2 for p in there for a, b, w in roads):
+                        continue
+                    return nxp, nzp, heading, new
+            return None
+
+        # a vehicle goes to the kerb; with no room there it goes off the road like anything else (turned along it,
+        # or else as it was)
+        spot = _place(turned, is_car(name)) if is_car(name) else None
+        if spot is None and is_car(name):
+            spot = _place(turned, False) or _place(yaw, False)
+        elif spot is None:
+            spot = _place(yaw, False)
         if spot:
             moved += 1
             taken.append(spot[3])

@@ -102,6 +102,48 @@ def normals(tris):
     return n / np.where(length > 0, length, 1)[:, None], length > 1e-9
 
 
+def _spread(count):
+    """0..count[0]-1, 0..count[1]-1, ... end to end."""
+    return np.arange(count.sum()) - np.repeat(np.cumsum(count) - count, count)
+
+
+def _clear(points, own, flat, depth, first, last, low, cell, solid, a, b, d):
+    """For each point: does nothing but its own triangle stand between it and the far end of d?"""
+    q = np.column_stack((points @ a, points @ b))
+    at = ((q - low) // cell).astype(int)
+    size = last[solid].max(0) + 1
+    good = ((at >= 0) & (at < size)).all(1)
+    wanted = np.zeros(size, bool)                           # only the squares some point falls in
+    wanted[at[good, 0], at[good, 1]] = True
+    t = np.nonzero(solid)[0]
+    wide = last[t] - first[t] + 1
+    many = wide[:, 0] * wide[:, 1]
+    k = _spread(many)
+    t, across = np.repeat(t, many), np.repeat(wide[:, 1], many)
+    i, j = first[t, 0] + k // across, first[t, 1] + k % across
+    hit = wanted[i, j]
+    t, key = t[hit], i[hit] * size[1] + j[hit]
+    order = np.argsort(key, kind='stable')
+    t, key = t[order], key[order]
+    p = np.nonzero(good)[0]
+    mine = at[p, 0] * size[1] + at[p, 1]
+    start = np.searchsorted(key, mine)
+    many = np.searchsorted(key, mine, 'right') - start
+    near = t[np.repeat(start, many) + _spread(many)]
+    p = np.repeat(p, many)
+    tri = flat[near]
+    e, f, s = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0], q[p] - tri[:, 0]
+    det = e[:, 0] * f[:, 1] - e[:, 1] * f[:, 0]
+    ok = np.abs(det) > 1e-12
+    det = np.where(ok, det, 1)
+    u = (s[:, 0] * f[:, 1] - s[:, 1] * f[:, 0]) / det
+    v = (e[:, 0] * s[:, 1] - e[:, 1] * s[:, 0]) / det
+    over = ok & (u >= -1e-4) & (v >= -1e-4) & (u + v <= 1.0001)
+    z = depth[near, 0] + u * (depth[near, 1] - depth[near, 0]) + v * (depth[near, 2] - depth[near, 0])
+    hidden = over & (z > (points @ d)[p] + .002) & (near != own[p])
+    return np.bincount(p[hidden], minlength=len(points)) == 0
+
+
 def seen(tris, want, cell=0.08):
     """True for the triangles in `want` whose front can be seen from outside, looking level or from above."""
     n, solid = normals(tris)
@@ -124,33 +166,9 @@ def seen(tris, want, cell=0.08):
         low = flat[solid].reshape(-1, 2).min(0)
         first = ((flat.min(1) - low) // cell).astype(int)
         last = ((flat.max(1) - low) // cell).astype(int)
-        grid = {}
-        for t in np.nonzero(solid)[0]:
-            for i in range(first[t, 0], last[t, 0] + 1):
-                for j in range(first[t, 1], last[t, 1] + 1):
-                    grid.setdefault((i, j), []).append(t)
-        grid = {key: np.array(v) for key, v in grid.items()}
         starts = np.einsum('sk,tkx->tsx', spots, tris[todo]) + n[todo][:, None, :] * .004
-        for t, four in zip(todo, starts):
-            clear = 0
-            for p in four:
-                q = np.array((p @ a, p @ np.cross(d, a)))
-                near = grid.get(tuple(((q - low) // cell).astype(int)))
-                if near is None:
-                    clear += 1
-                    continue
-                tri = flat[near]
-                e, f, s = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0], q - tri[:, 0]
-                det = e[:, 0] * f[:, 1] - e[:, 1] * f[:, 0]
-                ok = np.abs(det) > 1e-12
-                det = np.where(ok, det, 1)
-                u = (s[:, 0] * f[:, 1] - s[:, 1] * f[:, 0]) / det
-                v = (e[:, 0] * s[:, 1] - e[:, 1] * s[:, 0]) / det
-                over = ok & (u >= -1e-4) & (v >= -1e-4) & (u + v <= 1.0001)
-                z = depth[near, 0] + u * (depth[near, 1] - depth[near, 0]) + v * (depth[near, 2] - depth[near, 0])
-                if not (over & (z > p @ d + .002) & (near != t)).any():
-                    clear += 1
-            found[t] = clear >= 2
+        found[todo] = _clear(starts.reshape(-1, 3), np.repeat(todo, 4), flat, depth, first, last, low, cell, solid,
+                             a, np.cross(d, a), d).reshape(-1, 4).sum(1) >= 2
     return found
 
 

@@ -1,0 +1,5 @@
+Crashed C-47 / DC-3 style twin transport
+No photograph and no downloaded model: the reference picture was generated locally in ComfyUI with Stable Diffusion
+XL base 1.0 (prompt: scale model of a Douglas DC-3 transport... (seed 1004, the picture ref4 of scripts/aircraft/reference.py)), and turned into a textured mesh with the Trellis 2 image-to-3D
+workflow (the ComfyUI template 3d_pixal3d_trellis2_image_to_model.json, Trellis 2 branch).
+Made into the kit's model by scripts/aircraft/extract.py and wreck_c47.py (true size, repainted).

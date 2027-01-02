@@ -1,5 +1,9 @@
 # Agent instructions: town maps, from street plan to installed battle map
 
+> **Read first, for every map, new or revised:** [MAP-FEEDBACK.md](MAP-FEEDBACK.md) (what players said was wrong) and
+> [MAP-BUILD-INSTRUCTIONS.md](MAP-BUILD-INSTRUCTIONS.md) (the procedure, what each kind of place must have, and the
+> checks). When someone comments on a map, add it to MAP-FEEDBACK.md the same day, with the rule it becomes.
+
 The route that produces the town layouts in [`layouts/`](../layouts/). Story work is separate
 ([AGENT-STORY.md](AGENT-STORY.md)); everything here works without one.
 
@@ -13,7 +17,9 @@ The route that produces the town layouts in [`layouts/`](../layouts/). Story wor
    ```
 
    It writes `<id>.svg` to look at and `<id>.json` to convert, and lists what is wrong: overlapping buildings,
-   buildings on roads or in water, blocked or unreachable entries, sealed-off ground, doors and long sight lines.
+   buildings on roads or in water, blocked or unreachable entries, sealed-off ground, doors and ways with
+   no cover for too long. It places nothing: you choose the cover. Set `m.place_type`, and give it `m.choke` or
+   `m.objective` points to walk to.
 2. **Convert** the plan to a layout: `python kit\urban_mockup.py C:\plans\U01.json my_town.json --name my_town`.
    For anything the converter cannot guess (a pharmacy here, mansions behind railings there), write a small script
    that calls `convert(mock, name, overrides, keepouts, extra)` rather than editing the layout by hand, so the
@@ -28,7 +34,7 @@ The route that produces the town layouts in [`layouts/`](../layouts/). Story wor
 
 - Every corner over 80 degrees has a fast turn point.
 - Enterable buildings have two or more ways in; stairs, not ladders.
-- Roads two cars wide; full and half height cover; long open sight lines are rare.
+- Roads two cars wide; full and half height cover along every way people move. Long views are fine (`kit/cover_check.py`).
 - Nothing spotless: wear, dirt, grime. Set `"dirt"` in the layout: 0 well kept, 1 worn (default), 2 slum or war.
 - At most 65535 walking points a level. Use `"sparse": true` for a town.
 - `"sheer": true` draws the ground every metre and leaves no walking points on cliff faces; on flat ground it only

@@ -13,6 +13,36 @@ SIZES = {"car": (4.4, 1.9), "truck": (7.5, 2.6), "bus": (10.5, 2.7), "barrier": 
          "statue": (3, 3), "shed": (4, 3), "stack": (6.1, 5)}
 ROAD_DEFAULT = {"street": 7, "avenue": 14, "alley": 3, "dirt": 6, "path": 2, "lane": 4.5}
 
+# What section 3 of docs/MAP-BUILD-INSTRUCTIONS.md asks of each type of place: the longest bare stretch on a way (metres),
+# how many planned open shots the map may have and how long each may be, and the low cover that belongs there.
+PLACE_TYPES = {
+    "town": (10, 2, 25, "cars at the kerb, low_wall, cafe planters, skip in an alley"),
+    "market": (10, 2, 25, "rows of stalls 1 m high, produce_cart, crates by a stall"),
+    "slum": (10, 2, 25, "low_wall, drums or pallets by a house, woodpile"),
+    "government": (12, 2, 35, "planter_small, hedge, low_wall, benches with planters, official cars in a row"),
+    "villas": (12, 2, 35, "hedge, garden low_wall, planter_small, good cars at the kerb"),
+    "hotels": (12, 2, 35, "hedge, planter_small, parked cars in bays, low_wall of a terrace"),
+    "school": (12, 2, 35, "low_wall, planters, benches with planters, cars in the car park"),
+    "hospital": (12, 2, 35, "low_wall, planters, benches with planters, cars in the car park"),
+    "university": (12, 2, 35, "low_wall, planters, benches with planters, hedge"),
+    "church": (12, 2, 35, "low_wall, planters, steps with side walls"),
+    "cemetery": (12, 2, 35, "rows of tombs, low_wall along the walks, hedge"),
+    "bus_station": (12, 2, 30, "low_wall between bays, benches with planters, barrier in a row"),
+    "ruins": (12, 2, 30, "rubble_pile 1 m high, low_wall, barricade"),
+    "barracks": (15, 3, 50, "sandbags at posts, low_wall, training walls in a row"),
+    "prison": (15, 3, 50, "low_wall, sandbags at posts"),
+    "border": (15, 3, 50, "low_wall, sandbags, barrier along the lanes, cars in the queue"),
+    "industry": (15, 3, 50, "low tank walls, pipe_run, pipe_stack, crates or pallets by doors"),
+    "docks": (15, 3, 50, "barrier, crates by a shed door, boats on chocks"),
+    "rail": (15, 3, 50, "platform edge, crates, buffer stops, low_wall"),
+    "stadium": (15, 3, 60, "low_wall, barrier in rows, parked cars in rows"),
+    "rural": (15, 3, 60, "stone_wall, boulder, log, woodpile"),
+    "coast": (15, 3, 60, "boulder, stone_wall, low_wall"),
+    "dam": (15, 3, 60, "low_wall or parapet along the crest road, sandbags at the posts"),
+    "airfield": (15, 3, 80, "civilian side: planter_small, low_wall, cars in bays; military side: sandbags at posts, "
+                            "crates by hangar doors, low_wall round tanks"),
+}
+
 
 def rect(x, y, w, h, rot=0):
     cx, cy = x + w / 2, y + h / 2
@@ -31,7 +61,9 @@ class Map:
         self.waters, self.contours, self.stairs_, self.retain_, self.slopes = [], [], [], [], []
         self.rails, self.entries, self.chokes, self.labels, self.trees = [], [], [], [], []
         self.bridges = []
-        self.blockers, self.limit = ("truck", "kiosk", "bus"), 175
+        self.objectives, self.open_ground = [], []
+        self.place_type = None            # a key of PLACE_TYPES; until it is set, cover_report goes by "town"
+        self.bare = None                  # longest bare stretch on a way, metres; None: as the place type has it
 
     # ---- buildings -------------------------------------------------------
     def b(self, x, y, w, h, floors=1, t="e", label=None, rot=0, doors=None):
@@ -200,3 +232,11 @@ class Map:
 
     def choke(self, x, y, note):
         self.chokes.append((x, y, note))
+
+    def objective(self, x, y, note):
+        """Where the enemy is, or what the squad comes for: cover_report walks there from every entry."""
+        self.objectives.append((x, y, note))
+
+    def open(self, x, y, w, h, name, why):
+        """Ground left open on purpose (a runway, a parade ground): nothing stands there and no cover is asked for."""
+        self.open_ground.append(dict(at=(x, y), w=w, h=h, name=name, why=why))

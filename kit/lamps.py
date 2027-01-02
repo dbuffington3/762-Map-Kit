@@ -6,6 +6,8 @@ Every lamp has something to be seen: a lantern over a door, or a post.  A layout
 import math
 import random
 
+import numpy as np
+
 import assets
 import geom
 
@@ -244,6 +246,49 @@ def rooms(layout, ground, placed):
     return out[:MOST // 2]
 
 
+def _wall_spot(piece, x, z, out_x, out_z, y=2.7):
+    """(x, z) on the front of this doorway's wall where a lantern at height y has wall behind it: the door's own
+    middle when there is wall over the door, else the nearest stretch beside the opening (a hangar's or a shed's
+    big doorway stands open higher than a lantern hangs), else None."""
+    ax, az = out_z, -out_x                                      # along the wall
+    tris = []
+    for (_, _, kind), mesh in piece.meshes.items():
+        if kind not in ('solid', 'trim') or not mesh.faces:
+            continue
+        v = np.asarray(mesh.verts, float)
+        t = v[np.asarray(mesh.faces, int)]                      # faces x 3 corners x (x, y, z)
+        off = (t[:, :, 0] - x) * out_x + (t[:, :, 2] - z) * out_z
+        flat = np.all(np.abs(off) < 0.45, axis=1)               # lying in the wall
+        u = (t[flat][:, :, 0] - x) * ax + (t[flat][:, :, 2] - z) * az
+        tris.append(np.stack([u, t[flat][:, :, 1] - piece_floor(piece)], axis=2))
+    if not tris:
+        return None
+    tris = np.concatenate(tris)
+
+    def backed(u):
+        a, b, c = tris[:, 0], tris[:, 1], tris[:, 2]
+        q = np.array((u, y))
+        side = lambda i, j: (j[:, 0] - i[:, 0]) * (q[1] - i[:, 1]) - (j[:, 1] - i[:, 1]) * (q[0] - i[:, 0])
+        s1, s2, s3 = side(a, b), side(b, c), side(c, a)
+        area = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+        inside = ((s1 >= -1e-9) & (s2 >= -1e-9) & (s3 >= -1e-9)) | ((s1 <= 1e-9) & (s2 <= 1e-9) & (s3 <= 1e-9))
+        return bool(np.any(inside & (np.abs(area) > 1e-6)))
+
+    if backed(0.0):
+        return x, z
+    for k in range(2, 49):
+        for u in (k * 0.25, -k * 0.25):
+            if backed(u - 0.3) and backed(u) and backed(u + 0.3):
+                return x + ax * u, z + az * u
+    return None
+
+
+def piece_floor(piece):
+    """The height a placed piece stands at: the lowest of its walls' corners."""
+    return min((min(v[1] for v in m.verts) for (_, _, k), m in piece.meshes.items() if k == 'solid' and m.verts),
+               default=0.0)
+
+
 def add(layout, ground, placed):
     """(pieces to place, entries for the layout's "lamps")."""
     own = layout.get('lamps', [])
@@ -266,6 +311,8 @@ def add(layout, ground, placed):
     busy = _busy(layout, half)
 
     def clear(x, z, keep):
+        if any(x0 - 1 < x < x1 + 1 and z0 - 1 < z < z1 + 1 for x0, z0, x1, z1 in layout.get('no_posts', [])):
+            return False                # runways, taxiways, aprons: nothing stands on them
         keep = max(keep, PASSAGE)       # a post must not close a narrow way, nor stand where people are put
         return max(abs(x), abs(z)) < half - 2 and all(math.dist((x, z), at) > AWAY for at in busy) and not any(
             a - keep < x < c + keep and b - keep < z < d + keep for a, b, c, d in taken)
@@ -324,10 +371,14 @@ def add(layout, ground, placed):
 
     spacing, reach, strength, dark = style['door']
     built = [p.footprint for p in placed if p.building and p.footprint]
-    doors = [d for p in placed for d in p.doors                     # no street lantern on a door between rooms
+    doors = [(d, p) for p in placed for d in p.doors                # no street lantern on a door between rooms
              if not _within(d[0] + d[2] * 0.8, d[1] + d[3] * 0.8, built)]
     rng.shuffle(doors)
-    for x, z, out_x, out_z in doors:
+    for (x, z, out_x, out_z), piece in doors:
+        spot = _wall_spot(piece, x, z, out_x, out_z)                # never a lantern in an open doorway
+        if spot is None:
+            continue
+        x, z = spot
         fx, fz = x + out_x * 0.16, z + out_z * 0.16                 # the face of the wall
         if len(lit) >= MOST or max(abs(fx), abs(fz)) > half - 1 or near(fx, fz, spacing):
             continue

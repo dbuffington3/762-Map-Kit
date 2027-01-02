@@ -26,8 +26,9 @@ Lessons from owners reviewing maps made with the kit. Apply them before showing 
 - **Trees stand in planters.** One tree in a raised bed is half cover all round (`planter_small`). Several in a long
   bed (`grove_planter`, `planter_large`) give half cover along each side and full cover at the corner piers.
 - Cover is **half** (1.05 m: crouch and fire over it) or **full** (2.1 m). Make each piece clearly one.
-- **No long sight lines** unless you mean one. Break streets with a bend, a vehicle or a block across the end.
-  Run `python kit/check_map.py`.
+- **Long views are fine; a long walk with no cover is not.** Put low cover that belongs there along the ways people
+  move, and nothing anywhere just to shorten a view. Ground that is open by design (a runway) is declared and left
+  empty. Rule: [MAP-BUILD-INSTRUCTIONS.md](MAP-BUILD-INSTRUCTIONS.md), section 3. Run `python kit/cover_check.py`.
 - A single wooden panel does not stop bullets, while steel does (read from the program, not tried). Do not rely on
   planks as cover.
 - A firefight wants cover where the squad starts and at every crossing, and two or three ways past each obstacle,

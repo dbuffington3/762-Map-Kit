@@ -350,6 +350,8 @@ class Field:
         self.nothing = np.zeros((n, n), bool)          # leave alone: water, rails, bridges
         self.nosolid = np.zeros((n, n), bool)          # nothing that blocks walking here
         self.road = np.zeros((n, n), bool)             # where vehicles drive
+        if layout.get('deep'):                         # shorter north to south: nothing behind its walls there
+            self.nothing |= np.abs(self.z) > layout['deep'] / 2.0
         self.paved = np.zeros((n, n), bool)            # any made surface
         self.fat = {r: np.zeros((n, n), bool) for r in (0.3, 0.65)}      # the solids grown by a walker's half width
         self.height = self._surface(layout, placed)
@@ -395,6 +397,9 @@ class Field:
                 box = p.footprint or _box_of(p)
                 if box:
                     self.rect(self.nosolid, box[0] - 1.5, box[1] - 1.5, box[2] + 1.5, box[3] + 1.5)
+        for zone in layout.get('open_ground', []):           # open by design (a runway): nothing that could be cover
+            xs, zs = zip(*zone['polygon']) if 'polygon' in zone else (zone['area'][::2], zone['area'][1::2])
+            self.rect(self.nosolid, min(xs) - 1.5, min(zs) - 1.5, max(xs) + 1.5, max(zs) + 1.5)
         for road in layout.get('roads', []):
             wide = road.get('width', 3.0)
             for a, b in zip(road['points'], road['points'][1:]):

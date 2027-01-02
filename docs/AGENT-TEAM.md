@@ -144,3 +144,18 @@ game closed. What such a copy needs (found by removing files and recompiling, ab
 - Install while the game is closed in one batch, not once per fix.
 - Give each build a fresh `--work` folder; maps whose log ends in `done` are skipped, which restarts a stopped run.
 - The graphics card is shared: queue heavy ComfyUI model jobs one at a time.
+
+## Which model does what
+
+The aim: instructions good enough that the worker follows them and gets it right every time.
+
+| Model | Role | How much | Does |
+|---|---|---|---|
+| Fable | manager, director | very little | asks whether the others are doing all they can; reviews and designs, never edits; large story and world building |
+| Opus | supervisor | a little | writes and rewrites the instructions; makes the work faster; may write or fix script code; spot checks; quest dialogue and story gaps |
+| Sonnet | worker | most of the work | builds and fixes maps, runs the checks, renders |
+
+When the worker gets something wrong, the supervisor fixes the **instructions** (and adds a check), not just the map.
+
+**Anything new** goes to Sonnet first for a quick check.  Opus then looks deeper, and either does the hard part itself
+or writes instructions that go back to Sonnet to carry out.

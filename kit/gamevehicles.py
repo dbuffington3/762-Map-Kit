@@ -89,6 +89,7 @@ MODELS = {'ural': 'URAL_0', 'ural_tent': 'URAL_TENT_0', 'ural_open': 'URAL_OPEN_
           'police': 'POLICECAR_0', 'ural_civ': 'URAL_CIV_0', 'unimog': 'UNIMOG_0'}
 
 
+@functools.lru_cache(maxsize=None)
 def placed(model):
     """The model's parts turned and moved as the kit places it: front +z, standing on y = 0, centred."""
     parts = read(model)

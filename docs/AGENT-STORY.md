@@ -138,6 +138,9 @@ f.soldier('ExBoss', 'Gunman', 'Pistol CZ 75B (.40 S&W)', 'Pistol clip (CZ 75/15)
 
 - Each squad is its own script object with its own settings file and inventory file. Everyone in a squad carries
   the same file, so make squads of one when fighters must differ. **[shipped]**
+- Better than naming a gun: `f.soldier('ExBoss', 'Gunman', loadout='bandits', rich=1)`. He then has spare magazines,
+  a sidearm and armour that grow with the game's level ([what enemies carry](PIPELINE.md#what-enemies-carry)). Not
+  yet seen in the game.
 - `friends`: squads already on the map that this one must not shoot. Name them when you spawn several.
   **[shipped]**
 - `s.walk(squad, place)` sends it walking (`GotoPlace`). **[shipped]**
@@ -149,7 +152,9 @@ f.soldier('ExBoss', 'Gunman', 'Pistol CZ 75B (.40 S&W)', 'Pistol clip (CZ 75/15)
 
 `spawn` puts the squad on the game's list of active actors (`List[1].add_unique(ref(squad));`), says
 `BecomeEnemy(player)`, and rebuilds the sector's attitudes 2 and 10 seconds later. Squads added this way turn
-hostile and fight. **[game]**
+hostile and fight. **[game]** Those seconds are game time: while the player is paused or in a menu the squad stays
+neutral. Men who must be enemies on arrival need `RebuildAttitudes()` at once, in the step that runs at
+`"Sector loading finished"` (as `turn_hostile` in `population.py`).
 
 - Without the list line the squad is an enemy on paper and stands there neutral: the rebuild looks only at the
   sector's own squads and `List[1]`.
@@ -218,6 +223,7 @@ square; a map with `"visit_foes"`, or a battle map with no square, gets none. Th
   "factions": {"police": {"side": "government", "name": "Policeman",
                           "models": ["<a name from an Actor line>"],
                           "weapons": [["Pistol CZ 75B (.40 S&W)", "Pistol clip (CZ 75/15)"]],
+                          "loadout": "police",
                           "lines": ["Move along."]}},
   "types": {"residential": {"civilians": 6, "posts": 6, "patrol": 2, "spread": 0.45}},
   "civilians": {"people": [["Townsman", "<a model>"]], "lines": ["Good day."]},

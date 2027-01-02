@@ -9,6 +9,8 @@ import os
 import struct
 import sys
 
+import numpy as np
+
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import autocorners
 
@@ -112,7 +114,7 @@ def grid(world, half, footprints, doors, tris, spacing=1):
             if not world.blocked((px, pz), (px, pz), 0.2):
                 add(px, pz, reach=1.6, gap=0.12)
 
-    taken, corners, stranded = [], 0, 0
+    taken, corners, stranded = collections.defaultdict(list), 0, 0
     found = []
     if tris:
         heights = [world.height(0.5 * (t[0][0] + t[1][0]), 0.5 * (t[0][2] + t[1][2])) for t in tris]
@@ -126,11 +128,13 @@ def grid(world, half, footprints, doors, tris, spacing=1):
     for (x, z), n1, n2, reach, level in found:
         if abs(x) > half or abs(z) > half or abs(world.height(x, z) - level) > 0.3:
             continue
-        if any(abs(u - x) < reach and abs(v - z) < reach and autocorners._same(a, b, n1, n2) for u, v, a, b in taken):
+        if any(abs(u - x) < reach and abs(v - z) < reach and autocorners._same(a, b, n1, n2)
+               for i in range(int((x - reach) // 1), int((x + reach) // 1) + 1)
+               for j in range(int((z - reach) // 1), int((z + reach) // 1) + 1) for u, v, a, b in taken.get((i, j), ())):
             continue
         if world.blocked((x, z), (x, z), 0.02):
             continue
-        taken.append((x, z, n1, n2))
+        taken[int(x // 1), int(z // 1)].append((x, z, n1, n2))
         k = add(x, z, (n1[0], 0.0, n1[1], n2[0], 0.0, n2[1]), CORNER, 1.7, 0.02)
         corners += 1
         stranded += not links[k]
@@ -194,54 +198,115 @@ def door_links(positions, links, doors, margin=0.19):
     return out
 
 
+def _spread(count):
+    """0..count[0]-1, 0..count[1]-1, ... end to end."""
+    return np.arange(count.sum()) - np.repeat(np.cumsum(count) - count, count)
+
+
+class _Faces:
+    """The upright ones of a list of triangles, sorted by the 4 m squares their boxes touch."""
+
+    def __init__(self, tris):
+        t = np.array(tris, float).reshape(-1, 3, 3)
+        u, v = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+        n = (u[:, 1] * v[:, 2] - u[:, 2] * v[:, 1], u[:, 2] * v[:, 0] - u[:, 0] * v[:, 2],
+             u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0])
+        size = np.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
+        up = (size >= 1e-9) & (np.abs(n[1]) / np.where(size > 0, size, 1.0) <= 0.3)
+        self.t, self.u, self.v = t, u, v = t[up], u[up], v[up]
+        if not len(t):
+            return
+        self.low, self.high = t.min(1), t.max(1)
+        first, last = (self.low[:, ::2] // 4).astype(int), (self.high[:, ::2] // 4).astype(int)
+        self.corner, self.over = first.min(0), last.max(0) - first.min(0) + 1
+        wide = last - first + 1
+        many = wide[:, 0] * wide[:, 1]
+        k, face = _spread(many), np.repeat(np.arange(len(t)), many)
+        square = (first[face, 0] - self.corner[0] + k // wide[face, 1]) * self.over[1] \
+            + first[face, 1] - self.corner[1] + k % wide[face, 1]
+        order = np.argsort(square, kind='stable')
+        self.square, self.face = square[order], face[order]
+
+    def crossed(self, p, q, batch=3000000):
+        """For each way from p to q, at body height: (does it cross a face more than 12 cm from its corners, does it
+        cross one at all)."""
+        firm, touched = np.zeros(len(p), bool), np.zeros(len(p), bool)
+        if not len(p) or not len(self.t):
+            return firm, touched
+        t, way, over = self.t, q - p, self.over
+        # the squares each way passes, each once
+        steps = np.array([int(math.hypot(x, z) // 2) + 1 for x, z in way[:, ::2].tolist()])
+        k, own = _spread(steps + 1), np.repeat(np.arange(len(p)), steps + 1)
+        i = ((p[own, 0] + way[own, 0] * k / steps[own]) // 4).astype(int) - self.corner[0]
+        j = ((p[own, 2] + way[own, 2] * k / steps[own]) // 4).astype(int) - self.corner[1]
+        inside = (i >= 0) & (i < over[0]) & (j >= 0) & (j < over[1])
+        passed = np.unique((own[inside] * over[0] + i[inside]) * over[1] + j[inside])
+        link, passed = np.divmod(passed, over[0] * over[1])
+        start = np.searchsorted(self.square, passed)
+        many = np.searchsorted(self.square, passed, 'right') - start
+
+        a, b = np.minimum(p, q) - 1e-6, np.maximum(p, q) + 1e-6     # no crossing without the boxes meeting
+        ahead, done = np.cumsum(many), 0
+        while done < len(link):
+            stop = max(done + 1, int(np.searchsorted(ahead, (ahead[done - 1] if done else 0) + batch)))
+            own = np.repeat(link[done:stop], many[done:stop])
+            on = self.face[np.repeat(start[done:stop], many[done:stop]) + _spread(many[done:stop])]
+            done = stop
+            keep = (self.low[on, 0] <= b[own, 0]) & (self.high[on, 0] >= a[own, 0]) \
+                & (self.low[on, 2] <= b[own, 2]) & (self.high[on, 2] >= a[own, 2]) \
+                & (self.low[on, 1] <= b[own, 1] + 1.2) & (self.high[on, 1] >= a[own, 1] + 0.6)
+            own, on = own[keep], on[keep]
+            w, u, v, c = way[own].T, self.u[on].T, self.v[on].T, t[on]
+            h = (w[1] * v[2] - w[2] * v[1], w[2] * v[0] - w[0] * v[2], w[0] * v[1] - w[1] * v[0])
+            det = u[0] * h[0] + u[1] * h[1] + u[2] * h[2]
+            ok = np.abs(det) >= 1e-9
+            det = np.where(ok, det, 1.0)
+            for up in (0.6, 1.2):
+                s = (p[own, 0] - c[:, 0, 0], p[own, 1] + up - c[:, 0, 1], p[own, 2] - c[:, 0, 2])
+                r = (s[1] * u[2] - s[2] * u[1], s[2] * u[0] - s[0] * u[2], s[0] * u[1] - s[1] * u[0])
+                l1 = (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]) / det
+                l2 = (w[0] * r[0] + w[1] * r[1] + w[2] * r[2]) / det
+                along = (v[0] * r[0] + v[1] * r[1] + v[2] * r[2]) / det
+                good = np.nonzero(ok & (l1 >= 0) & (l1 <= 1) & (l2 >= 0) & (l1 + l2 <= 1)
+                                  & (along > 0.001) & (along < 0.999))[0]
+                x = p[own[good], 0] + w[0][good] * along[good]
+                z = p[own[good], 2] + w[2][good] * along[good]
+                clear = np.hypot(x[:, None] - c[good, :, 0], z[:, None] - c[good, :, 2]).min(1) > 0.12
+                touched[own[good]] = True
+                firm[own[good[clear]]] = True
+        return firm, touched
+
+
 def wall_links(positions, links, tris, longest=8.0):
     """The long links that run through an upright face (a wall, a rock) at body height, both ways round, as a set
-    of (from, to).  A face crossed within 12 cm of its corner is let be: that is rounding a jamb."""
-    cells = collections.defaultdict(list)
-    for t in tris:
-        (ax, ay, az), (bx, by, bz), (cx, cy, cz) = t
-        u, v = (bx - ax, by - ay, bz - az), (cx - ax, cy - ay, cz - az)
-        n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
-        size = math.sqrt(sum(c * c for c in n))
-        if size < 1e-9 or abs(n[1]) / size > 0.3:
-            continue
-        for i in range(int(min(ax, bx, cx) // 4), int(max(ax, bx, cx) // 4) + 1):
-            for j in range(int(min(az, bz, cz) // 4), int(max(az, bz, cz) // 4) + 1):
-                cells[i, j].append((t, u, v))
-
-    def crosses(p, q):
-        steps = int(math.hypot(q[0] - p[0], q[2] - p[2]) // 2) + 1
-        near = {(int((p[0] + (q[0] - p[0]) * s / steps) // 4), int((p[2] + (q[2] - p[2]) * s / steps) // 4))
-                for s in range(steps + 1)}
-        way = (q[0] - p[0], q[1] - p[1], q[2] - p[2])
-        for up in (0.6, 1.2):
-            for cell in near:
-                for t, u, v in cells.get(cell, ()):
-                    h = (way[1] * v[2] - way[2] * v[1], way[2] * v[0] - way[0] * v[2], way[0] * v[1] - way[1] * v[0])
-                    det = u[0] * h[0] + u[1] * h[1] + u[2] * h[2]
-                    if abs(det) < 1e-9:
-                        continue
-                    s = (p[0] - t[0][0], p[1] + up - t[0][1], p[2] - t[0][2])
-                    a = (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]) / det
-                    if a < 0 or a > 1:
-                        continue
-                    r = (s[1] * u[2] - s[2] * u[1], s[2] * u[0] - s[0] * u[2], s[0] * u[1] - s[1] * u[0])
-                    b = (way[0] * r[0] + way[1] * r[1] + way[2] * r[2]) / det
-                    if b < 0 or a + b > 1:
-                        continue
-                    along = (v[0] * r[0] + v[1] * r[1] + v[2] * r[2]) / det
-                    if 0.001 < along < 0.999:
-                        x, z = p[0] + way[0] * along, p[2] + way[2] * along
-                        if min(math.hypot(x - c[0], z - c[2]) for c in t) > 0.12:
-                            return True
-        return False
-
-    out = set()
-    for k in range(len(links)):
-        for n in links[k]:
-            if k < n and math.dist(positions[k], positions[n]) > longest and crosses(positions[k], positions[n]):
-                out |= {(k, n), (n, k)}
-    return out
+    of (from, to).  A face crossed within 12 cm of its corner is let be only if there is room to step round that
+    corner.  The game never tests a stored link against the walls: one that hugs an outer wall and clips the end of a
+    partition built against it is a hole in the partition."""
+    pairs = [(k, n) for k in range(len(links)) for n in links[k]
+             if k < n and math.dist(positions[k], positions[n]) > longest]
+    if not pairs or not len(tris):
+        return set()
+    faces = _Faces(tris)
+    at, ends = np.array([tuple(map(float, p)) for p in positions]), np.array(pairs)
+    p, q = at[ends[:, 0]], at[ends[:, 1]]
+    hit, touched = faces.crossed(p, q)
+    left = np.nonzero(touched & ~hit)[0]                    # only corners clipped: is there a clear way to one side?
+    hit[left] = True
+    for off in (0.05, -0.05, 0.1, -0.1, 0.15, -0.15):
+        if not len(left):
+            break
+        a, b = p[left], q[left]
+        dx, dz = b[:, 0] - a[:, 0], b[:, 2] - a[:, 2]
+        size = np.array([math.hypot(x, z) for x, z in zip(dx.tolist(), dz.tolist())])
+        far = size >= 1e-6                                  # straight up or down has no side to step to
+        left, a, b, dx, dz, size = left[far], a[far], b[far], dx[far], dz[far], size[far]
+        aside = np.column_stack((-dz / size * off, np.zeros(len(size)), dx / size * off))
+        many = len(left)
+        blocked = faces.crossed(np.concatenate((a, a + aside, b + aside)),
+                                np.concatenate((a + aside, b + aside, b)))[1].reshape(3, many).any(0)
+        hit[left[~blocked]] = False
+        left = left[blocked]
+    return {way for k in np.nonzero(hit)[0] for way in (pairs[k], pairs[k][::-1])}
 
 
 def walled_in(positions, links, faces, floor, start, most=3):
@@ -261,6 +326,35 @@ def walled_in(positions, links, faces, floor, start, most=3):
     before = reachable(links, start)
     kept = [[n for n in links[k] if n not in out] for k in range(len(links))]
     return out if before - out <= reachable(kept, start) else set()
+
+
+def window_links(positions, links, panes):
+    """The links that cross a window, or the wall under it, as a set of (from, to) both ways round.  wall_links lets
+    be a face crossed close to its corner, which by a window is a step through the wall.  panes: Piece.panes."""
+    def side(p, q, r):
+        return (q[0] - p[0]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[0] - p[0])
+    cells = collections.defaultdict(list)
+    for pane in panes:
+        a, b = pane[0], pane[1]
+        ex, ez = b[0] - a[0], b[2] - a[2]                   # 8 cm onto each jamb: a link can run along the edge
+        over = 0.08 / (math.hypot(ex, ez) or 1.0)
+        a, b = (a[0] - ex * over, a[1], a[2] - ez * over), (b[0] + ex * over, b[1], b[2] + ez * over)
+        cells[int((a[0] + b[0]) // 8), int((a[2] + b[2]) // 8)].append((a, b, *pane[2:]))
+    out = set()
+    for k, others in enumerate(links):
+        p = positions[k]
+        for n in others:
+            q = positions[n]
+            steps = int(math.hypot(q[0] - p[0], q[2] - p[2]) // 4) + 1
+            near = {(int((p[0] + (q[0] - p[0]) * s / steps) // 4) + i, int((p[2] + (q[2] - p[2]) * s / steps) // 4) + j)
+                    for s in range(steps + 1) for i in (-1, 0, 1) for j in (-1, 0, 1)}
+            for cell in near:
+                for a, b, sill, head, level in cells.get(cell, ()):
+                    if side(p, q, a) * side(p, q, b) < 0 and side(a, b, p) * side(a, b, q) < 0:
+                        t = side(a, b, p) / (side(a, b, p) - side(a, b, q))
+                        if a[1] - 0.4 < p[1] + (q[1] - p[1]) * t < head:
+                            out |= {(k, n), (n, k)}
+    return out
 
 
 def shorten_at_doors(positions, links, doors, start, longest=8.0, also=()):

@@ -27,7 +27,8 @@ world map) use `kit/rebuild_all.py` (only its `--dry-run` has been tried).
 | `kit/walk.py`, `kit/walk_decks.py`, `kit/thin.py` | walking and fast-turn points; decks and stairs; sparse grids |
 | `kit/minimap.py` | the in-game map picture, the level seen from above |
 | `kit/lightmap.py`, `kit/bake.py` | sun, moon and lamp light ([LIGHTING.md](LIGHTING.md)) |
-| `kit/check_map.py` | checks named places and long sight lines without a compile |
+| `kit/check_map.py` | checks named places without a compile; lists the longest views, for information |
+| `kit/cover_check.py` | can a squad get to every enemy from cover to cover, by two ways? Layout keys `place_type`, `bare_limit`, `ways`, `open_shots`, `open_ground` (its head explains them) |
 | `kit/preview.py` | a contact sheet of assets (run inside Blender) |
 | `kit/meshfile.py` | `--save-mesh` / `--mesh`: edit the geometry as a `.glb` |
 | `kit/plan.py`, `kit/plan_draw.py`, `kit/urban_mockup.py` | street-plan mock-ups and their conversion to layouts ([URBAN.md](URBAN.md)) |
@@ -50,6 +51,9 @@ vehicles and several props) are the game's own models, copied into the built lev
 in the kit's top folder. Tools take the command-line option first, then `MAPKIT_GAME` / `MAPKIT_WORK` /
 `MAPKIT_QUESTKIT` / `MAPKIT_E5`, then that file. `python kit/settings.py` alone shows what is in force.
 The work folder's `src`, `out`, `pack`, `media` and `textures` subfolders are deleted on every build.
+
+The kit's textures are installed as packed `.dds` with every smaller size ready made (`kit/texpack.py`), which the game
+loads much faster than plain `.tga`. `MAPKIT_PACK_TEXTURES=0` in the environment turns it off.
 
 ## The layout file
 
@@ -96,6 +100,7 @@ A battle place or patrol node that is blocked or unreachable is moved to open gr
 | `plateaus[]` | `{area: [x0, z0, x1, z1], high, edge (2), ramps: [{from, to, width}]}`: a raised (negative: sunk) block with steep sides |
 | `sheer` | `true`: no walking points on cliff faces, ground drawn every 1 m |
 | `forest` | `true`: tree and leaf cards on the boundary hills (off by default) |
+| `deep` | north-south size of a town map less deep than wide (`size`): how far the camera goes |
 | `textures` | `flat`, `grass`, `rock` texture names |
 | `blend`, `blend_textures` | ground blending on (`true`); its three textures (grass, sandy dirt, brown soil) |
 | `hill_textures` | the three of the boundary hills (grass, rock, undergrowth) |
@@ -166,7 +171,9 @@ squad in it: run `kit/quest.py` with every installed layout ([PIPELINE.md](PIPEL
 `"game": {"battle": true}`; see [EDITOR.md](EDITOR.md) for the random battle list and for deleting a map.
 `"visit": [x, y]` in a battle map's `game` section gives it a second, visible square you can travel to, with
 optional `"visit_foes": [{"place": ..., "count": ...}]`. It copies the installed positions, so run `quest.py` again
-after rebuilding the map.
+after rebuilding the map. The square's name is the map's title with " grounds" added: two sectors with one name are
+loaded together by the game, and then nobody on the square can turn on the squad. A new game is needed for a changed
+name.
 
 ## Night, haze and the map picture
 

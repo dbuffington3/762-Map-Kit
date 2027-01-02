@@ -16,6 +16,7 @@ import zipfile
 
 import battlelist
 import inventory
+import loadouts
 from make_map import Installed, rename_battle_files, sector_stem
 
 NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_]*$')
@@ -48,6 +49,16 @@ def call(phrase):
     return 'call %s();' % (phrase.split(':')[0] + ']')
 
 
+def locals_header(ints=0, objs=0):
+    """The words after a step's name that set room aside for its local_int[] and local_obj[].  The compiler's "strs" is
+    the number of integers and its "ints" the number of strings: the game reads them so (UpdateLocalsCount 7ef860), and
+    so does every step the game ships.  With the two the other way about, every local_int of a step is one and the same
+    number and the log fills with "Local variable ID is out of range".  They do not start at 0: set before use."""
+    if ints > 31 or objs > 7:
+        raise SystemExit('a step can have 31 local_int and 7 local_obj, not %d and %d' % (ints, objs))
+    return '[locals: ints=0, strs=%d, objs=%d]' % (ints, objs)
+
+
 class Module:
     """Hands out the next free numbers of the module and collects the new script text."""
 
@@ -59,14 +70,18 @@ class Module:
         self.next = {
             'phrase': 1 + max(int(n) for n in re.findall(r'^\s*phrase (\d+)\b', text, re.M)),
             'conv': 1 + max(int(n) for n in re.findall(r'^\s*conv (\d+)\b', both, re.M)),
-            'room': 1 + max(int(n) for n in re.findall(r'^room "[^"]*" id=(\d+)', both, re.M)),
         }
+        # A room's id is really the number of a list, and the engine looks it up in the base game's module even for
+        # rooms of this one.  Past the base game's last list (2221) every talk the player opens logs "Object ID is out
+        # of range".  So all our rooms share the list of the base game's last room, which nothing ever fills.
+        self.room = max(int(n) for n in re.findall(r'^room "[^"]*" id=(\d+)', base_text, re.M))
         # The number of a timed event is packed: bit 0 makes it repeat for ever, bit 1 delays reading its
         # arguments, the rest names it.  Only multiples of 4 are plain one-shots (docs/AGENT-SCRIPTS.md).
         self.event = (max([int(n) for n in re.findall(r'on_event\^?\(-(\d+),', text)] + [0]) + 100) // 4 * 4
         self.rooms, self.top, self.initial = [], [], []
         self.start = None                   # lines that take over New Game, if a layout asks
         self.towns, self.safehouse = {}, None
+        self.squares = {}                    # map -> the square it is walked into by
         self.late = []                      # writers run after every other one, see add_late
         self.fixed, self.used = {}, {}      # step name -> number: as installed before, and as built now
 
@@ -80,6 +95,8 @@ class Module:
             self.next['phrase'] = 1 + max(numbers.values())
 
     def take(self, kind):
+        if kind == 'room':
+            return self.room
         if kind in self.next:
             self.next[kind] += 1
             return self.next[kind] - 1
@@ -101,7 +118,7 @@ class Module:
         body = ['    ' + LOG % name] + ['    ' + line for line in lines]
         if flag is not None:
             body += ['', '    internal {', '        Flag^[%d];' % flag, '    }']
-        self.top.append('phrase %d "%s" [locals: ints=%d, strs=0, objs=%d] {\n%s\n}\n' % (number, name, ints, objs, '\n'.join(body)))
+        self.top.append('phrase %d "%s" %s {\n%s\n}\n' % (number, name, locals_header(ints, objs), '\n'.join(body)))
         return 'Phrase^[%d:%s]' % (number, name)
 
     def add_late(self, name, lines, obj=None, method=None):
@@ -196,6 +213,13 @@ def make_group(module, name):
     return obj
 
 
+def make_enemy(squad):
+    """The first half of attack(): an enemy on paper.  Somebody must still have the sector's attitudes worked out again,
+    once for all the squads that are told together."""
+    listed = [] if squad == ENEMY else ['List[1].add_unique(ref(%s));' % squad]
+    return listed + ['%s.BecomeEnemy(%s);' % (squad, PLAYER)]
+
+
 def attack(module, squad):
     """Turn a squad on the player, the way the game's own ambushes do: make them enemies.  (BecomeHostile only
     announces an attack, and in game the squads stayed neutral.)  Said at once, so the characters are hostile as they
@@ -203,9 +227,11 @@ def attack(module, squad):
 
     The rebuild only looks at the sector's own roles and at the game's list of active actors (List[1]).  A squad of
     ours is in neither, so without the first line it is an enemy on paper and stands there neutral.  The shared
-    ordinary bandit (ENEMY) is left out: it belongs to the game."""
-    listed = [] if squad == ENEMY else ['List[1].add_unique(ref(%s));' % squad]
-    return listed + ['%s.BecomeEnemy(%s);' % (squad, PLAYER)] + [
+    ordinary bandit (ENEMY) is left out: it belongs to the game.
+
+    The two rebuilds wait for game time (T1), which stands still while the game is paused or a menu is open: until
+    then the squad is neutral, however long that takes.  population.garrison_steps() rebuilds at once instead."""
+    return make_enemy(squad) + [
         'on_event^(-%d, (event_id("T1") + %d), %s.MySector.RebuildAttitudes(), 0);' % (module.event_id(), wait, squad)
         for wait in (2, 10)]
 
@@ -228,13 +254,25 @@ def character_files(game_dir, layout):
     files = {'Data/ActorsINI/%s.ini' % n['id']: actor_ini(game_dir, n) for n in game.get('npcs', [])}
     if game.get('npcs'):
         files['Data/InventoryINI/MkUnarmed.inv'] = inventory.Stock(game_dir).build({})
-    squads = [group_name(quest, k) for quest in game.get('quests', []) for k in range(len(enemy_groups(quest)))]
-    squads += [name for name, _, _ in visit_squads(layout)]
+    # {squad: (men, loadout)}: what they carry comes from kit/loadouts.py, or "loadout": "game" for the game's own
+    squads = {group_name(quest, k): (count, quest.get('loadout', 'bandits')) for quest in game.get('quests', [])
+              for k, (_, count) in enumerate(enemy_groups(quest))}
+    squads.update({name: (count, game.get('loadout', 'bandits')) for name, _, count in visit_squads(layout)})
     if squads:
+        stock = inventory.Stock(game_dir)
         with zipfile.ZipFile(os.path.join(game_dir, 'Data', 'HardLife.zip')) as z:
             names = {n.upper(): n for n in z.namelist()}
             bandit = z.read(names['ACTORSINI/BANDITS/REGULAR.INI'])
-        files.update({'Data/ActorsINI/%s.ini' % name: bandit for name in squads})
+        for name, (count, table) in squads.items():
+            files['Data/ActorsINI/%s.ini' % name] = bandit
+            if table != 'game':
+                given = loadouts.assign([(name, count, None, None, None)], table)[name]
+                carried, made = loadouts.file(stock, given)
+                files['Data/InventoryINI/%s' % carried] = made
+                files['Data/ActorsINI/%s.ini' % name], done = re.subn(
+                    rb'(?m)^(FromFile\s+)"[^"]*"', lambda m: m[1] + q(carried).encode('cp1251'), bandit, count=1)
+                if done != 1:
+                    raise SystemExit('the game\'s bandit file names no inventory file')
     story = story_of(layout)
     if story:
         files.update(story.files(game_dir, layout))
@@ -242,7 +280,8 @@ def character_files(game_dir, layout):
 
 
 def visit_files(game_dir, layout):
-    """The world-map square of a battle map's "visit": [x, y], made from the map's installed sector files."""
+    """The world-map square of a battle map's "visit": [x, y], made from the map's installed sector files.  Its name
+    is the fight sector's with " grounds" added."""
     spot, name = layout['game'].get('visit'), layout['name']
     if not spot:
         return {}
@@ -254,7 +293,13 @@ def visit_files(game_dir, layout):
     with open(source, 'rb') as f, open(source + '.places', 'rb') as g:
         ini, places = f.read(), g.read()
     ini = ini.replace(b'Pos Random', b'Pos %g %g' % tuple(spot)).replace(b'Visible 0', b'Visible 1')
-    stem = 'Data/WorldINI/Sectors/Visit_%s.ini' % name
+    # The square needs a sector name of its own.  The game loads a sector by the event "Loaded Sector <Name>", so
+    # with the fight sector's name both script objects load: the fight sector loads second, takes the squad as its
+    # own (no guard can then be its enemy) and wipes the square's attitudes at every rebuild.
+    ini, named = re.subn(rb'(?m)^(Name[ \t]+"[^"\r\n]*)"', rb'\1 grounds"', ini, count=1)
+    if not named:
+        raise SystemExit('%s: no Name line in %s' % (name, source))
+    stem ='Data/WorldINI/Sectors/Visit_%s.ini' % name
     return {stem: ini, stem + '.places': places}
 
 
@@ -330,6 +375,7 @@ def add_game(module, layout):
     if game.get('visit'):
         # a second, visible square over the same level, so an ambush map can also be walked into
         square = 'Object^[%d:%sVisit]' % (module.take('objects'), game['id'])
+        module.squares[name] = square
         module.top.append('%s;\n' % square)
         waiting = []                                    # squads that are there when the player walks in
         arrive, unlist = ['super.LoadMe();'], []

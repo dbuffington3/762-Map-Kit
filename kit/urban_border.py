@@ -17,6 +17,8 @@ def border(layout, sides, seed=7):
     rng = random.Random(seed)
     half = layout['size'] / 2.0
     place = layout['place']
+    if layout.get('backdrop'):              # walled by the picture: blocks beyond it would never be seen
+        return 0
 
     def beyond(item, side):
         axis, sign = SIDES[side]

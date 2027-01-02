@@ -214,7 +214,7 @@ def blockwork(painted=False):
 
 
 # --- plaster ---------------------------------------------------------------------------------------------
-def _plaster_picture(colour, wear, seed, w=SIZE, h=SIZE, upper=False):
+def _plaster_picture(colour, wear, seed, w=SIZE, h=SIZE, upper=False, holes=True):
     """One storey of rendered wall, floor at the bottom.  upper: no dado and no ground dirt."""
     k = max(1, w // SIZE)
     base = np.array(PAINT[colour], float)
@@ -248,6 +248,8 @@ def _plaster_picture(colour, wear, seed, w=SIZE, h=SIZE, upper=False):
         return _rising_damp(img, seed + 11, 0.14, 0.55)
     if not upper:
         img = _rising_damp(img, seed + 11, 0.30, 0.62)
+    if not holes:                                      # paint and stains only
+        return img
     img = _cracks(img, seed + 12, 0.55, {'clean': 0.1, 'worn': 0.3, 'wrecked': 0.55}[wear])
     # render fallen away: cement first, then the brick under it
     flakes = spec(seed + 14, w, h, 2, 70, 2.1) + spec(seed + 19, w, h, 16, 90, 0.8) * 0.09 + (y - 0.62) * 1.7
@@ -286,6 +288,20 @@ def plaster(colour, wear='worn', variant=0):
 def plaster_upper(colour, wear='worn'):
     """For wall above the first 3 m: the same paint without the dirty foot, so no second floor line appears."""
     return _tga(_plaster_picture(colour, wear, 2100 + 7 * list(PAINT).index(colour), upper=True))
+
+
+def plaster_smooth(colour, foot=False):
+    """A wall with no holes or cracks and faint stains, so that a high, wide one shows no repeating marks.
+    foot: the ground storey, the same paint with a little rising damp."""
+    img = _plaster_picture(colour, 'worn', 2100 + 7 * list(PAINT).index(colour), upper=True, holes=False)
+    mean = img.mean((0, 1))
+    # drop the broad blotches (under 8 to a repeat): they are what the eye sees come round again every 3 m
+    near = np.hypot(*np.meshgrid(np.fft.fftfreq(img.shape[1]) * img.shape[1], np.fft.fftfreq(img.shape[0]) * img.shape[0]))
+    keep = np.clip((near - 5.0) / 6.0, 0.0, 1.0)[..., None]
+    img = mean + np.real(np.fft.ifft2(np.fft.fft2(img - mean, axes=(0, 1)) * keep, axes=(0, 1))) * 0.6
+    if foot:
+        img = _rising_damp(img, 2111, 0.22, 0.4)
+    return _tga(img)
 
 
 # --- concrete and floors ----------------------------------------------------------------------------------
@@ -914,6 +930,8 @@ for _c in PAINT:
         _add('plaster_%s_%s' % (_c, _w), 'wall_stone@mku_pl_%s_%s' % (_c, _w), plaster, _c, _w)
         _add('plaster_%s_%s_b' % (_c, _w), 'wall_stone@mku_pl_%s_%s_b' % (_c, _w), plaster, _c, _w, 1)
         _add('plaster_%s_%s_upper' % (_c, _w), 'wall_stone@mku_pl_%s_%s_up' % (_c, _w), plaster_upper, _c, _w)
+    _add('plaster_%s_smooth' % _c, 'wall_stone@mku_sm_%s' % _c, plaster_smooth, _c)
+    _add('plaster_%s_smooth_foot' % _c, 'wall_stone@mku_sm_%s_foot' % _c, plaster_smooth, _c, True)
     for _s in FACADES:
         _add('facade_%s_%s' % (_s, _c), 'wall_stone@mku_fc_%s_%s' % (_s, _c), facade, _s, _c)
         _add('facade_wide_%s_%s' % (_s, _c), 'wall_stone@mku_fw_%s_%s' % (_s, _c), facade_wide, _s, _c)

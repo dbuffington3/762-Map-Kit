@@ -25,20 +25,54 @@ def _along(p, a, b):
     return math.dist(p, (a[0] + u * dx, a[1] + u * dz)), t
 
 
+def _box(points, reach):
+    """The upright box round a road and everything within reach of it."""
+    xs, zs = [p[0] for p in points], [p[1] for p in points]
+    return min(xs) - reach, max(xs) + reach, min(zs) - reach, max(zs) + reach
+
+
 class Noise:
     """Value noise, a few octaves, repeatable from the seed."""
 
     def __init__(self, seed):
         self.table = np.random.RandomState(seed).rand(256, 256)
+        self.rows = self.table.tolist()                  # plain numbers are quicker to pick out one by one
 
     def at(self, x, z, scale):
         x, z = x / scale, z / scale
         i, j = math.floor(x), math.floor(z)
         fx, fz = _smooth(x - i), _smooth(z - j)
-        t = self.table
-        a, b = t[i % 256, j % 256], t[(i + 1) % 256, j % 256]
-        c, d = t[i % 256, (j + 1) % 256], t[(i + 1) % 256, (j + 1) % 256]
+        near, far, j0, j1 = self.rows[i % 256], self.rows[(i + 1) % 256], j % 256, (j + 1) % 256
+        a, b, c, d = near[j0], far[j0], near[j1], far[j1]
         return (a + (b - a) * fx) * (1 - fz) + (c + (d - c) * fx) * fz - 0.5
+
+
+    def many(self, x, z, scale):
+        """at() for whole arrays."""
+        x, z = x / scale, z / scale
+        i, j = np.floor(x).astype(int), np.floor(z).astype(int)
+        fx, fz = smooth_many(x - i), smooth_many(z - j)
+        i0, i1, j0, j1 = i % 256, (i + 1) % 256, j % 256, (j + 1) % 256
+        t = self.table
+        a, b, c, d = t[i0, j0], t[i1, j0], t[i0, j1], t[i1, j1]
+        return (a + (b - a) * fx) * (1 - fz) + (c + (d - c) * fx) * fz - 0.5
+
+
+def smooth_many(t):
+    t = np.maximum(0.0, np.minimum(1.0, t))
+    return t * t * (3 - 2 * t)
+
+
+def heights(height, x, z):
+    """A height function at whole arrays of points, in and out of the square."""
+    out, many = np.empty(x.shape), getattr(height, 'many', None)
+    half = many.half if many else 0.0
+    inside = (np.abs(x) < half) & (np.abs(z) < half)
+    if inside.any():
+        out[inside] = many(x[inside], z[inside])
+    rest = ~inside
+    out[rest] = [height(a, b) for a, b in zip(x[rest].tolist(), z[rest].tolist())]
+    return out
 
 
 PAVEMENT = 2.5          # flat ground kept beside a carriageway on a height field
@@ -48,6 +82,7 @@ STEEPEST = 4.0          # metres of bank to each metre of height
 
 class Terrain:
     step = 2.0                                            # spacing of the drawn ground inside the square
+    drawn = False                                         # does height() answer for the drawn ground? (use_drawn)
 
     def __init__(self, half, seed, hills=(), peak=46.0, channels=(), plateaus=(), relief=(), roads=(), rough=1.0):
         """half: half the side of the playable square.  hills: [(x, z, radius, height)] inside it.
@@ -59,17 +94,50 @@ class Terrain:
         self.roads = [r for r in roads if r.get('flat')]   # levelled across, so they read as made roads
         self.streets = [r for r in roads if r.get('width', 0) >= 3.0 and r.get('level', True)]    # levelled across on a height field
         # "level": false marks paving that is not a street (a square, an apron): the ground under it is left alone
+        self.near = [_box(r['points'], r['width'] / 2 + 3.001) for r in self.roads]       # beyond these they level nothing
+        self.beside = [_box(r['points'], r['width'] / 2 + PAVEMENT + STEEPEST * 2.2 + 0.001) for r in self.streets]
         self.noise = Noise(seed)
         self.pads = []                                   # (x0, z0, x1, z1, height) flattened under buildings
         self.corners = {}                                # drawn-ground heights already worked out (use_drawn)
+        if not (self.hills or self.relief or self.plateaus or self.channels or self.roads):
+            self._plain()
+
+    def _plain(self):
+        """Near-level town ground (noise and building pads only): height() for whole arrays of points as well."""
+        slow, half = self.height, self.half
+
+        def height(x, z):
+            return slow(x, z)
+
+        def flat(x, z):
+            return 0.0 if -half <= x <= half and -half <= z <= half else slow(x, z)
+
+        def many(x, z):
+            if not self.rough:                       # a paved town: no noise, and so nothing for the pads to level
+                return np.zeros(x.shape)
+            h = (self.noise.many(x, z, 19) * 0.9 + self.noise.many(x + 40, z - 13, 6) * 0.25) * self.rough
+            for x0, z0, x1, z1, level in self.pads:
+                near = np.nonzero((x > x0 - 3.5) & (x < x1 + 3.5) & (z > z0 - 3.5) & (z < z1 + 3.5))    # no further out
+                if len(near[0]):
+                    u, v, g = x[near], z[near], h[near]
+                    dx = np.maximum(np.maximum(x0 - u, 0.0), u - x1)
+                    dz = np.maximum(np.maximum(z0 - v, 0.0), v - z1)
+                    h[near] = g + (level - g) * smooth_many(1 - (np.hypot(dx, dz) - 0.8) / 2.6)
+            return h
+        many.half = self.half
+        if not self.rough:
+            self.exact, height = slow, flat          # exact: the same but for the sign of a nought, for ground_meshes()
+        height.many = many
+        self.height = height
 
     def natural(self, x, z):
         h = self._open(x, z)
         if any('field' in p for p in self.plateaus):
             h = self._level_street(x, z, h)
         else:
-            for r in self.roads:
-                h = self._level_road(r, x, z, h)
+            for r, (x0, x1, z0, z1) in zip(self.roads, self.near):
+                if x0 < x < x1 and z0 < z < z1:
+                    h = self._level_road(r, x, z, h)
         for c in self.channels:
             h = self._channel(c, x, z, h)
             for ramp in c.get('ramps', []):
@@ -97,7 +165,9 @@ class Terrain:
                 if -0.5 <= s <= length + 0.5 and abs(t) <= wide:
                     return h
         total = heaviest = height = 0.0
-        for road in self.streets:
+        for road, (x0, x1, z0, z1) in zip(self.streets, self.beside):
+            if not (x0 < x < x1 and z0 < z < z1):
+                continue
             best = None
             for (ax, az), (bx, bz) in zip(road['points'], road['points'][1:]):
                 d, t = _along((x, z), (ax, az), (bx, bz))
@@ -193,6 +263,9 @@ class Terrain:
     def height(self, x, z):
         h = self.natural(x, z)
         for x0, z0, x1, z1, level in self.pads:
+            if not (x0 - 3.5 < x < x1 + 3.5 and z0 - 3.5 < z < z1 + 3.5):        # the pad's edge ends before this
+                h += (level - h) * 0.0                       # (nothing, but for the sign of a nought)
+                continue
             dx, dz = max(x0 - x, 0.0, x - x1), max(z0 - z, 0.0, z - z1)
             w = _smooth(1 - (math.hypot(dx, dz) - 0.8) / 2.6)
             h += (level - h) * w
@@ -204,10 +277,15 @@ class Terrain:
             h -= self.peak * 0.35 * _smooth((d - 75) / 35.0)          # fall away behind the crest
         return h
 
+    def level(self):
+        """Is the whole playing area one flat plane?"""
+        return not (self.hills or self.relief or self.plateaus or self.channels or self.roads or self.rough)
+
     def use_drawn(self, step):
         """Draw the ground every `step` metres and make height() answer for that drawn surface, not the smooth
         function behind it, so that walkers and things stand on what is seen, cliffs and ramps included."""
         self.step, smooth, half = step, self.height, self.half
+        self.drawn = True
         known = self.corners = {}            # the walk grid asks millions of times about the same few corners
 
         def corner(x, z):
@@ -216,10 +294,12 @@ class Terrain:
                 h = known[x, z] = smooth(x, z)
             return h
 
+        floor = math.floor
+
         def drawn(x, z):
-            if max(abs(x), abs(z)) >= half:
+            if not (-half < x < half and -half < z < half):
                 return smooth(x, z)
-            x0, z0 = (-half + step * math.floor((c + half) / step) for c in (x, z))
+            x0, z0 = -half + step * floor((x + half) / step), -half + step * floor((z + half) / step)
             u, v = (x - x0) / step, (z - z0) / step
             a, c = corner(x0, z0), corner(x0 + step, z0 + step)
             if u >= v:
@@ -228,11 +308,28 @@ class Terrain:
             b = corner(x0, z0 + step)
             return a + (c - b) * u + (b - a) * v
         self.height = drawn
+        self.grid = None
+
+        def many(x, z):
+            """drawn() for whole arrays of points, all inside the square."""
+            if self.grid is None:
+                lines = [-half + step * k for k in range(int(round(2 * half / step)) + 2)]
+                self.grid = np.array([[corner(u, v) for v in lines] for u in lines])
+            g = self.grid
+            i, j = np.floor((x + half) / step).astype(int), np.floor((z + half) / step).astype(int)
+            u, v = (x - (-half + step * i)) / step, (z - (-half + step * j)) / step
+            a, c = g[i, j], g[i + 1, j + 1]
+            low = u >= v
+            b = np.where(low, g[i + 1, j], g[i, j + 1])
+            return np.where(low, a + (b - a) * u + (c - b) * v, a + (c - b) * u + (b - a) * v)
+        many.half = half
+        drawn.many = many
 
     def add_pad(self, x0, z0, x1, z1):
         level = self.natural((x0 + x1) / 2, (z0 + z1) / 2)
         self.pads.append((x0, z0, x1, z1, level))
         self.corners.clear()                             # a pad moves the ground
+        self.grid = None
         return level
 
 
@@ -255,7 +352,8 @@ def ground_meshes(terrain, textures, tile=32.0):
     """
     xs = lines(terrain.half, terrain.step)
     half, meshes = terrain.half, {}
-    heights = {(i, j): terrain.height(x, z) for i, x in enumerate(xs) for j, z in enumerate(xs)}
+    height = getattr(terrain, 'exact', None) or terrain.height
+    heights = {(i, j): height(x, z) for i, x in enumerate(xs) for j, z in enumerate(xs)}
     for i in range(len(xs) - 1):
         for j in range(len(xs) - 1):
             x0, x1, z0, z1 = xs[i], xs[i + 1], xs[j], xs[j + 1]

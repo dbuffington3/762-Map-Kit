@@ -29,7 +29,7 @@ PIECES A MAP SCRIPT PLACES ITSELF (through `extra`), x along the length, front +
     rail_track(length)  locomotive  platform_canopy(length)  wagon(kind='box'|'flat'|'cane'|'tank')
     jetty(length, width)  lighthouse(high)  dock_crane  tower_crane(high)  scaffold(length)
     watch_tower(high, masonry)  prison_wall(length)  fort_wall(length)  hoarding(length)
-    aqueduct_pier(w, d, span)  bullring_barrier(length)  stand(w, d, rooms)  market_roof(w, d)
+    aqueduct_pier(w, d, span, arches)  arch_fill(span, low)  bullring_barrier(length)  stand(w, d, rooms)  market_roof(w, d)
     tent(w, d, collapsed)  radio_mast(high)  floodlight(high)  goal_posts(width)  headframe(high)
     helipad(size)  windsock  fuel_pumps  loading_rack(length)  boom_barrier(length)  vault  niche_wall(length)
     fallen_span(length, width)  c47_wreck(length)  chimney_stack(size, high)
@@ -44,6 +44,7 @@ import urban_textures_landmarks           # noqa: F401,E402  (registers the text
 import urban_prefabs                      # noqa: E402  (may import this module again, half made: see the end)
 import assets                             # noqa: E402
 import urban_fit                          # noqa: E402
+from urban_props_aircraft import c47_wreck  # a model of our own, not drawn here
 from geom import Piece, turn              # noqa: E402
 from urban_prefabs import (_box, _deck_area, _flat, _floor, _join, _panel, _quad, _roof_access, _shell,  # noqa: E402
                            _sign, _slab, _trim, _wall)
@@ -94,8 +95,8 @@ def _round_block(p, cx, cz, r, y1, y0=0.0):
         p.block(cx - r, cz - side, cx + r, cz + side, y0, y1, yaw=k * math.pi / 8)
 
 
-def _bar(p, tex, a, b, r=0.05, sides=4):
-    tube(p, tex, [a, b], r, sides=sides, cap=False)
+def _bar(p, tex, a, b, r=0.05, sides=4, level=1):
+    tube(p, tex, [a, b], r, sides=sides, cap=False, level=level)
 
 
 def _lattice(p, tex, low, high, y0, y1, bays, r=0.09, brace=0.045, cx=0.0, cz=0.0, bands=None):
@@ -941,18 +942,21 @@ def hoarding(rng, length=8.0, high=2.3):
     return p
 
 
-def aqueduct_pier(rng, w=11.0, d=6.0, span=8.5):
+def aqueduct_pier(rng, w=11.0, d=6.0, span=8.5, arches='both'):
     """One pier of an old aqueduct with the half arches either side, along x: put piers `w + span` apart and the
-    arches meet.  The pier is solid; walk and shoot through the arches."""
+    arches meet.  The pier is solid; walk and shoot through the arches.  arches: 'both', 'left' (-x), 'right' or
+    'none', for the end of a run.  Nothing else may stand in the line, and a road goes through the middle of an arch
+    (python kit/solids_check.py checks both)."""
     p = Piece()
     hw, hd = w / 2, min(d, 6.0) / 2
-    stone, dark = T('old_stone'), T('stone_dark')
-    _box(p, -hw, -hd, hw, hd, 0, 3.0, stone, scale=(2.5, 2.5))
+    stone, dark = T('aqueduct_stone'), T('stone_dark')
+    _box(p, -hw, -hd, hw, hd, 0, 3.0, stone, scale=(2.5, 2.5), lid=False)      # the ledge is its lid
     _trim(p, -hw - .12, -hd - .12, hw + .12, hd + .12, 2.75, 3.0, dark, bottom=True)
     _box(p, -hw, -hd + .4, hw, hd - .4, 3.0, 6.0, stone, solid=False, scale=(2.5, 2.5))
     half = span / 2
     n = 6
-    for s in (-1, 1):
+    open_sides = {'both': (-1, 1), 'left': (-1,), 'right': (1,), 'none': ()}[arches]
+    for s in open_sides:
         pts = [(s * (hw + half - half * math.cos(math.pi / 2 * k / n)), 3.0 + 2.2 * math.sin(math.pi / 2 * k / n))
                for k in range(n + 1)]
         for (ax, ay), (bx, by) in zip(pts, pts[1:]):
@@ -962,13 +966,32 @@ def aqueduct_pier(rng, w=11.0, d=6.0, span=8.5):
                                (ax, ay + .35, z + sz * .08)], (0, 0, sz))
             poly(p, stone, [(ax, ay, -hd + .4), (bx, by, -hd + .4), (bx, by, hd - .4), (ax, ay, hd - .4)],
                  (s * .3, -1, 0))
-    x0, x1 = -hw - half, hw + half
+    x0, x1 = -hw - half * (-1 in open_sides), hw + half * (1 in open_sides)
     _trim(p, x0, -hd + .15, x1, hd - .15, 6.0, 6.3, dark, bottom=True)
     for z in (-hd + .25, hd - .75):
         _trim(p, x0, z, x1, z + .5, 6.3, 7.0, stone)
     for _ in range(10):
         x, z = rng.uniform(-hw, hw), rng.choice((-1, 1)) * (hd - .35)
         assets._spray(p, rng, (x, rng.uniform(5.2, 7.0), z), rng.uniform(.4, .8), assets.BRANCH, .5)
+    return p
+
+
+def arch_fill(rng, span=8.5, low=False):
+    """What closes an arch of `aqueduct_pier`, put at the arch's middle: old brick up to the curve, or (low) a stone
+    breast wall to crouch behind and fire over."""
+    p = Piece()
+    h, t = span / 2, .25
+    if low:
+        _box(p, -h, -t, h, t, 0, .95, T('aqueduct_stone'), scale=(2.5, 2.5))
+        _trim(p, -h, -t - .08, h, t + .08, .95, 1.05, T('stone_dark'), bottom=True)
+        return p
+    n = 6
+    top = [(-h * math.cos(math.pi / 2 * k / n), 3.0 + 2.2 * math.sin(math.pi / 2 * k / n)) for k in range(n + 1)]
+    top += [(-x, y) for x, y in top[-2::-1]]
+    for s in (-1, 1):
+        for (ax, ay), (bx, by) in zip(top, top[1:]):
+            poly(p, T('brick_sooty'), [(ax, 0.0, s * t), (bx, 0.0, s * t), (bx, by, s * t), (ax, ay, s * t)], (0, 0, s))
+    p.block(-h, -t, h, t, 0, 5.2)
     return p
 
 
@@ -1045,57 +1068,13 @@ def windsock(rng):
     return p
 
 
-def c47_wreck(rng, length=22.0):
-    """A dead transport plane on its belly, nose towards +x, broken open behind the wing: walk through the break,
-    shoot from either half."""
-    p = Piece()
-    h = length / 2
-    n = 12
-    skin = T('alum')
-
-    def hull(sections):
-        rings = [[(x, y + r * math.sin(math.tau * i / n + math.pi / n), r * math.cos(math.tau * i / n + math.pi / n))
-                  for i in range(n)] for x, y, r in sections]
-        for k in range(len(rings) - 1):
-            for i in range(n):
-                j = (i + 1) % n
-                a = math.tau * (i + .5) / n + math.pi / n
-                poly(p, skin, [rings[k][i], rings[k + 1][i], rings[k + 1][j], rings[k][j]],
-                     (0, math.sin(a), math.cos(a)), kind='solid')
-        for ring, s in ((rings[0], -1), (rings[-1], 1)):
-            poly(p, T('tar'), ring, (s, 0, 0))
-
-    hull([(h, 1.3, .12), (h - .9, 1.55, .95), (h - 3.0, 1.65, 1.45), (h - 6.0, 1.6, 1.55), (1.0, 1.6, 1.55)])
-    hull([(-1.6, 1.5, 1.5), (-h + 6.0, 1.7, 1.2), (-h + 2.0, 2.1, .65), (-h, 2.4, .2)])
-    for x in range(3, int(h) - 2):
-        for s in (-1, 1):
-            _panel(p, (0, s), x + .4, s * 1.5, 1.75, 2.15, .5, T('glass'))
-    for s in (-1, 1):
-        _panel(p, (0, s), h - 2.1, s * 1.3, 2.25, 2.75, 1.0, T('glass'), off=.1)
-        sheet(p, skin, [(4.8, 1.15, s * 1.4), (1.2, 1.15, s * 1.4), (.6, .5 if s < 0 else 1.0, s * 9.5),
-                        (2.2, .5 if s < 0 else 1.0, s * 9.5)])
-        tube(p, T('rust'), [(5.6, 1.0, s * 4.0), (3.2, 1.05, s * 4.0)], [.75, .65], sides=10)
-        for a in (.3, 2.4, 4.5):
-            _bar(p, T('worn_black'), (5.7, 1.0, s * 4.0),
-                 (5.9, max(.05, 1.0 + 1.5 * math.sin(a)), s * 4.0 + 1.5 * math.cos(a)), .07, 3)
-        sheet(p, skin, [(-h + 3.0, 2.0, s * .5), (-h + 1.2, 2.1, s * .4), (-h + .4, 2.3, s * 4.0),
-                        (-h + 1.4, 2.3, s * 4.0)])
-    sheet(p, skin, [(-h + 3.6, 2.5, 0), (-h + .6, 2.5, 0), (-h - .1, 5.4, 0), (-h + 1.2, 5.4, 0)])
-    for _ in range(14):
-        x, z = rng.uniform(-2.2, 1.4), rng.choice((-1, 1)) * rng.uniform(1.6, 3.4)
-        assets._rock(p, rng, x, z, .35, .15, .3, texture=T(rng.choice(('rust', 'alum'))))
-    p.block(1.0, -1.55, h - 1.0, 1.55, 0, 2.8)
-    p.block(-h + 2.5, -1.4, -1.6, 1.4, 0, 2.8)
-    return p
-
-
 # ================================================================================================ camps, works
-def tent(rng, w=4.0, d=3.0, collapsed=None):
+def tent(rng, w=4.0, d=3.0, collapsed=None, colour=None):
     """A relief tent along x, or what is left of one.  Canvas: it hides, it does not stop much."""
     collapsed = collapsed if collapsed is not None else rng.random() < .15
     p = Piece()
     h, dd = w / 2 - .15, d / 2 - .15
-    skin = T(rng.choice(('canvas_green', 'canvas_blue', 'canvas_cream', 'canvas_cream', 'canvas_red')))
+    skin = T(colour or rng.choice(('canvas_green', 'canvas_blue', 'canvas_cream', 'canvas_cream', 'canvas_red')))
     eave, ridge = (.5, .8) if collapsed else (1.2, 2.2)
     for s in (-1, 1):
         mid = rng.uniform(-.2, .2) if collapsed else 0
@@ -1381,6 +1360,7 @@ def unfinished_tower(rng, w=36.0, d=36.0, floors=6, climb=2, bay=8.5):
     p = Piece(building=True)
     hw, hd = w / 2, d / 2
     p.footprint = (-hw, -hd, hw, hd)
+    _floor(p, p.footprint, T('concrete_stained'))       # without a floor of its own nothing above ever lifts
     lift = 3.2
     climb = min(climb, floors - 1)
     nx, nz = max(2, round((w - .8) / bay)), max(2, round((d - .8) / bay))
@@ -1392,6 +1372,7 @@ def unfinished_tower(rng, w=36.0, d=36.0, floors=6, climb=2, bay=8.5):
     wz0, wz1 = zs[0] + .5, zs[0] + .5 + 3.4
     stair = (wx0, wz0, wx1, wz1)
     top_of = lambda k: k * lift
+    own = lambda k: min(k + 1, 4)                       # each storey its own level; the game's maps stop at 4
     for i, x in enumerate(xs):
         for j, z in enumerate(zs):
             if wx0 - .4 < x < wx1 + .4 and wz0 - .4 < z < wz1 + .4:
@@ -1410,11 +1391,11 @@ def unfinished_tower(rng, w=36.0, d=36.0, floors=6, climb=2, bay=8.5):
             parts = [(-hw, -hd, hw, rng.uniform(0, hd * .7)), (-hw, 0, rng.uniform(-hw * .5, hw * .5), hd)]
         for x0, z0, x1, z1 in parts:
             if x1 - x0 > .05 and z1 - z0 > .05:
-                _flat(p, x0, z0, x1, z1, y, T('concrete_plain'), 2, scale=3.0)
-                _flat(p, x0, z0, x1, z1, y - .22, T('concrete_stained'), 2, scale=3.0, up=-1)
+                _flat(p, x0, z0, x1, z1, y, T('concrete_plain'), own(k), scale=3.0)
+                _flat(p, x0, z0, x1, z1, y - .22, T('concrete_stained'), own(k), scale=3.0, up=-1)
         for x0, z0, x1, z1 in ((-hw, -hd, hw, -hd + .05), (-hw, hd - .05, hw, hd), (-hw, -hd, -hw + .05, hd),
                                (hw - .05, -hd, hw, hd)):
-            _trim(p, x0, z0, x1, z1, y - .22, y - .002, T('concrete_stained'), 2)
+            _trim(p, x0, z0, x1, z1, y - .22, y - .002, T('concrete_stained'), own(k))
     for k in range(1, climb + 1):                                          # walkable floors
         y = top_of(k) + .02
         for x0, z0, x1, z1 in ((-hw + .3, wz1 + .1, hw - .3, hd - .3), (wx1 - .1, -hd + .3, hw - .3, wz1 + .6)):
@@ -1424,7 +1405,7 @@ def unfinished_tower(rng, w=36.0, d=36.0, floors=6, climb=2, bay=8.5):
             x = -hw + .4
             while x < hw - 4:
                 if rng.random() < .4 and not (side == 0 and x < wx1 + 1):
-                    _box(p, x, z - .1, x + 3.2, z + .1, y, y + 1.05, T('block'), base=y, scale=(2, 2))
+                    _box(p, x, z - .1, x + 3.2, z + .1, y, y + 1.05, T('block'), level=own(k), base=y, scale=(2, 2))
                 x += 4.6
     # flights: odd ones climb +x along the near strip of the well, even ones climb -x along the far strip
     for k in range(climb):
@@ -1447,19 +1428,19 @@ def unfinished_tower(rng, w=36.0, d=36.0, floors=6, climb=2, bay=8.5):
         p.decks.append(((lx0 - .1, yt, z), (lx1 + .1, yt, z), 1.3))
         end = lx1 - .5 if up else lx0 + .5
         p.decks.append(((end, yt, wz0 + .1), (end, yt, wz1 + .9), 1.2))
-        _flat(p, lx0, z - .7, lx1, z + .7, yt - .02, T('concrete_plain'), 2)
+        _flat(p, lx0, z - .7, lx1, z + .7, yt - .02, T('concrete_plain'), own(k + 1))
     p.doors.append((wx0 + .4, wz0 + .75, -1.0, 0.0))
     # scaffold and tarpaulins outside the upper floors
     for k in range(climb + 1, floors):
         y = top_of(k)
         for x in xs:
             _bar(p, T('rust'), (x, top_of(climb), hd + .5), (x, y + 2.0, hd + .5), .05, 3)
-        _trim(p, -hw, hd + .02, hw, hd + .9, y, y + .08, T('wood_bare'), 2, bottom=True)
+        _trim(p, -hw, hd + .02, hw, hd + .9, y, y + .08, T('wood_bare'), own(k), bottom=True)
         for i in range(nx):
             if rng.random() < .35:
                 sheet(p, T(rng.choice(('canvas_blue', 'canvas_green', 'canvas_cream'))),
                       [(xs[i], y + rng.uniform(-.5, .3), hd + .55), (xs[i + 1] - 1, y + .1, hd + .55),
-                       (xs[i + 1] - .5, y + 2.4, hd + .55), (xs[i] + .3, y + 2.3, hd + .55)], level=2)
+                       (xs[i + 1] - .5, y + 2.4, hd + .55), (xs[i] + .3, y + 2.3, hd + .55)], level=own(k))
     for _ in range(int(w * d / 90)):                                       # block stacks and spoil on the ground
         x, z = rng.uniform(-hw + 2, hw - 2), rng.uniform(wz1 + 2, hd - 2)
         if all(math.dist((x, z), (a, b)) > 1.9 for a in xs for b in zs):
@@ -1487,9 +1468,9 @@ def control_tower(rng, w=14.0, d=14.0, floors=4, free=None):
     k, cx = 2.2, shift - 1.0
     y = STOREY
     high = 3.0 * floors
-    _box(p, cx - k, -k, cx + k, k, y, high, T('plaster_white_wrecked'), scale=(3, 3), base=y)
+    _box(p, cx - k, -k, cx + k, k, y, high, T('plaster_white_wrecked'), level=2, scale=(3, 3), base=y)
     for f in range(1, floors):
-        _panel(p, (0, 1), cx, k, y + (f - 1) * 3 + 1.0, y + (f - 1) * 3 + 2.2, 1.2, T('glass'))
+        _panel(p, (0, 1), cx, k, y + (f - 1) * 3 + 1.0, y + (f - 1) * 3 + 2.2, 1.2, T('glass'), level=2)
     _trim(p, cx - k - 1.0, -k - 1.0, cx + k + 1.0, k + 1.0, high, high + .25, T('concrete_stained'), 2, bottom=True)
     lathe(p, T('glass'), [(k * 1.05, high + .25), (k * 1.5, high + 2.6)], cx, 0, 8, cap=False, level=2)
     lathe(p, T('worn_white'), [(k * 1.65, high + 2.6), (k * 1.5, high + 2.95), (.1, high + 3.4)], cx, 0, 8, level=2)
@@ -1497,10 +1478,10 @@ def control_tower(rng, w=14.0, d=14.0, floors=4, free=None):
         a, b = math.tau * i / 8 + math.pi / 8, math.tau * (i + 1) / 8 + math.pi / 8
         r = k * 1.9
         _bar(p, T('rust'), (cx + r * .8 * math.sin(a), high + .25, r * .8 * math.cos(a)),
-             (cx + r * .8 * math.sin(a), high + 1.2, r * .8 * math.cos(a)), .03)
+             (cx + r * .8 * math.sin(a), high + 1.2, r * .8 * math.cos(a)), .03, level=2)
         _bar(p, T('rust'), (cx + r * .8 * math.sin(a), high + 1.2, r * .8 * math.cos(a)),
-             (cx + r * .8 * math.sin(b), high + 1.2, r * .8 * math.cos(b)), .03)
-    _bar(p, T('rust'), (cx, high + 3.4, 0), (cx, high + 7.0, 0), .06)
+             (cx + r * .8 * math.sin(b), high + 1.2, r * .8 * math.cos(b)), .03, level=2)
+    _bar(p, T('rust'), (cx, high + 3.4, 0), (cx, high + 7.0, 0), .06, level=2)
     return p
 
 
@@ -1794,7 +1775,7 @@ BUILDINGS = [
 _MADE = [rail_track, wagon, locomotive, platform_canopy, boat, jetty, lighthouse, dock_crane, storage_tank, pipe_run,
          pipe_stack, tomb, vault, niche_wall, shed, bus, car_stack, radio_mast, floodlight, tower_crane,
          monument_column, statue_plinth, chimney_stack, headframe, watch_tower, prison_wall, fort_wall, hoarding,
-         aqueduct_pier, bullring_barrier, boom_barrier, goal_posts, helipad, windsock, c47_wreck, tent, scaffold,
+         aqueduct_pier, arch_fill, bullring_barrier, boom_barrier, goal_posts, helipad, windsock, c47_wreck, tent, scaffold,
          fallen_span, fuel_pumps, loading_rack, shed_hall, hangar, market_hall, market_roof, stand, unfinished_tower,
          control_tower, civic_hall, station_hall, signal_cabin, boiler_house]
 PROPS = {f.__name__: f for f in _MADE}

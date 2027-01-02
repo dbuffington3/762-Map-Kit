@@ -213,6 +213,17 @@ Cover: Stops walking; not meant as cover.
 A round advertising column with a domed cap: full cover, small.
 Cover: Full (2.6), narrow.
 
+### Street barricades (`urban_props_barricade.py`)
+
+Each lies along x. Give every piece of a barricade `"roadblock": true`.
+
+| Asset | Options | What |
+|---|---|---|
+| `bus_tipped` | `length` 10.3, `width` 2.7 | the game's bus on its side, underside to +z; full cover |
+| `paving_wall` | `length` 3.0 | torn-up paving stones stacked waist high |
+| `wire_coil` | `long` 2.6 | barbed wire on pickets |
+| `tyre_pile` | | a few heaped tyres |
+
 ## Facades
 
 Wall piece: origin on the wall face, sticks out to +z. No collision. This applies to every piece in this section.
@@ -374,13 +385,19 @@ over 2 m, waist cover about 1 m. Stairs, never ladders. Pieces lie along x unles
 | `prison_wall` | 12.0 x 4.8 x 0.7 | `length`, `high` | A tall concrete wall with coiled wire, along x. |
 | `fort_wall` | 10.0 x 4.1 x 1.4 | `length`, `high` | A thick old stone wall with battlements, along x. |
 | `hoarding` | 8.0 x 2.5 x 0.1 | `length`, `high` | A building-site fence of mismatched tin sheets, patched with posters. Full cover, thin. |
-| `aqueduct_pier` | 19.5 x 7.1 x 6.3 | `w`, `d`, `span` | One pier of an old aqueduct with the half arches either side, along x: put piers `w + span` apart and the arches meet. The pier is solid; walk and shoot through the arches. |
+| `aqueduct_pier` | 19.5 x 7.1 x 6.3 | `w`, `d`, `span`, `arches` | One pier of an old aqueduct with the half arches either side, along x: put piers `w + span` apart and the arches meet. The pier is solid; walk and shoot through the arches. `arches`: `both`, or `left`, `right`, `none` for the end of a run. |
+| `arch_fill` | 8.5 x 7.1 x 6.3 | `span`, `low` | Brick wall closing one arch of `aqueduct_pier`, at the middle of the arch, same `span`. `low`: a breast-high wall to shoot over. |
 | `bullring_barrier` | 5.0 x 1.4 x 0.3 | `length`, `high` | The red plank fence round the sand, along x: cover to crouch behind. |
 | `boom_barrier` | 9.2 x 1.1 x 2.2 | `length`, `raised` | A checkpoint boom along x from its post at -x, with a sandbag sentry post. |
 | `goal_posts` | 7.5 x 2.5 x 1.9 | `width` | Goal frame with a torn net, mouth towards +z. |
 | `helipad` | 12.0 x 0.0 x 12.0 | `size` | A painted landing circle and H on the ground. |
 | `windsock` | 2.7 x 6.4 x 0.7 | none |  |
-| `c47_wreck` | 22.1 x 5.4 x 19.0 | `length` | A dead transport plane on its belly, nose towards +x, broken open behind the wing: walk through the break, shoot from either half. |
+| `c47_wreck` | 28.0 x 4.6 x 28.3 | none | A crashed C-47 at true size, nose towards +x, broken open behind the wing, a wing and an engine torn off: walk through the break. Model in `models/c47`. |
+| `mig23` | 16.7 x 4.9 x 13.9 | none | A parked jet fighter, nose towards +x; walk under the wings. Model in `models/mig23`. |
+| `cessna` | 8.3 x 2.7 x 11.0 | none | A parked light aeroplane, nose towards +x. Model in `models/cessna`. |
+| `runway` | any x 0.3 x width+1 | `length`, `width`, `marks`, `lamps` | Runway paint and edge lamps along x; lay asphalt paving under it. `marks`: how far out the threshold bars and numbers stand. |
+| `taxi_line` | `length` x 0 x 0.24 | `length` | A yellow guide line along x. |
+| `parking_bays` | bays*2.8 x 0.1 x 5.5 | `bays` | Marked parking bays with wheel stops, open towards +z. |
 | `tent` | 4.4 x 2.3 x 3.6 | `w`, `d`, `collapsed` | A relief tent along x, or what is left of one. Canvas: it hides, it does not stop much. |
 | `scaffold` | 8.1 x 6.3 x 6.8 | `length`, `high` | A plank walk on scaffold poles along x, with its stair: a firing step against a wall or a frame. |
 | `fallen_span` | 20.4 x 1.3 x 6.1 | `length`, `width` | A blown bridge deck in broken slabs along x: waist-high cover to cross behind. |
@@ -406,7 +423,7 @@ no sample size is given.
 | Piece | Size (m) | Options | What |
 |---|---|---|---|
 | `fit_hall` | 14.0 x 6.6 x 12.9 | `w`, `d`, `storeys`, `colour`, `wear`, `free`, `want`, `sign`, `awning`, `roof`, `upper`, `use`, `gaps`, `doors_at`, `leaf` | An enterable building of any size: a hallway with an exit at each open end (rooms in a row if it is too shallow for one), painted storeys above. roof: 'flat', 'tile', or 'deck' (one storey, walkable, parapet with `gaps` {side: [[from, to]]}). use: 'rooms', 'shop', 'cafe' or 'offices' (the furniture). doors_at {side: [centre]}: doors that must be exactly there. leaf {side: colour}: the doors on that side are that colour ('green', 'blue', 'brown', 'red'), to tell a door by. |
-| `fit_church` | 30.1 x 13.6 x 43.0 | `w`, `d`, `colour`, `wear`, `high` | A large church, front = +z: great door, a door in each other wall, two rows of piers, pews, tile roof. |
+| `fit_church` | 30.1 x 13.6 x 43.0 | `w`, `d`, `colour`, `wear`, `high` | A large church, front = +z: great door, a door in each other wall, two rows of piers, pews, tile roof, curved mission parapet over the front. |
 | `fit_tower` | 12.6 x 17.8 x 14.6 | `w`, `d`, `floors`, `colour`, `wear`, `want`, `free` | A bell tower: an enterable room below, blind storeys and an open belfry above. |
 | `arcade` | 12.0 x 3.1 x 3.0 | `length`, `depth`, `colour`, `wear`, `high` | A covered walk along x, open to +z: piers with turn points, a beam and a roof. It counts as a building so that the roof lifts when a fighter walks under it. |
 | `roof_stair` | 1.4 x 4.0 x 5.9 | `rise`, `width`, `wall` | An outside stair climbing towards -z beside a wall on its +x (wall=1) or -x (wall=-1) side, with a landing whose deck reaches 0.9 m past the wall face (0.7 m from the stair's centre line) onto the roof. |

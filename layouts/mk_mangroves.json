@@ -31,8 +31,6 @@
   {"asset": "city_block", "at": [72.5, -2.5], "options": {"w": 9.0, "d": 7.0, "storeys": 1, "colour": "grey", "ground": "windows", "signs": 1, "roof": "tile"}},
   {"asset": "shed_hall", "at": [-79.5, -32.0], "options": {"w": 9.0, "d": 12.0, "skin": null, "free": {"front": [[-4.5, 4.5]], "back": [[-4.5, 4.5]], "left": [[-6.0, 6.0]], "right": [[-6.0, 6.0]]}}},
   {"asset": "fit_hall", "at": [-20.0, 40.0], "options": {"w": 20.0, "d": 12.0, "storeys": 1, "colour": "terracotta", "free": {"front": [[-10.0, 10.0]], "back": [[-10.0, 10.0]], "left": [[-6.0, 6.0]], "right": [[-6.0, 6.0]]}, "want": ["front", "back"], "wear": "worn", "roof": "flat", "use": "rooms", "sign": "TIENDA LA ESTRELLA", "awning": null}},
-  {"asset": "ural", "at": [22.0, 46.0], "yaw": 60.0},
-  {"asset": "unimog", "at": [34.0, 62.0], "yaw": 350.0},
   {"asset": "terrain_floating", "at": [-20.0, -66.0], "yaw": 270.0, "options": {"of": "boat", "options": {"length": 7, "width": 2.6}}},
   {"asset": "terrain_floating", "at": [36.0, -58.0], "yaw": 100.0, "options": {"of": "boat", "options": {"length": 7, "width": 2.6}}},
   {"asset": "terrain_floating", "at": [-62.0, -58.0], "yaw": 350.0, "options": {"of": "boat", "options": {"length": 7, "width": 2.6}}},

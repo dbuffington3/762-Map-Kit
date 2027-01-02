@@ -61,6 +61,22 @@ def old_stone():
     return _tga(img)
 
 
+def aqueduct_stone():
+    """Squared blocks laid in courses, dark with rain below the joints and with a little moss in them."""
+    y, x = np.mgrid[0:SIZE, 0:SIZE]
+    row = y // 64
+    sx = (x + (row % 2) * 48) % SIZE
+    wide = SIZE // 2
+    tone = np.random.default_rng(861).normal(0, 11, (16, 8))[row % 16, (sx // wide) % 8]
+    img = _shade(_solid((158, 148, 124)), tone + (_fbm(862, 6, 5) - 0.5) * 40 + _grain(863, 8))
+    img = _mix(img, (84, 78, 64), _smooth(_fbm(864, 4, 5), 0.52, 0.78) * 0.45)
+    joint = ((y % 64) < 4) | ((sx % wide) < 4)
+    img = np.where(joint[..., None], img * 0.62, img)
+    low = ((y % 64) > 52) | ((y % 64) < 8)
+    img = _mix(img, (88, 94, 62), _smooth(_fbm(865, 7, 4), 0.55, 0.75) * 0.5 * low)
+    return _tga(img)
+
+
 def niches():
     """A wall of burial niches, four across and four high in one repeat."""
     y, x = np.mgrid[0:SIZE, 0:SIZE]
@@ -96,6 +112,7 @@ _add('rust', 'wall_metal@mkl_rust', rust)
 _add('alum', 'wall_metal@mkl_alum', alum)
 _add('glass', 'wall_metal@mkl_glass', glass)
 _add('old_stone', 'wall_stone@mkl_oldstone', old_stone)
+_add('aqueduct_stone', 'wall_stone@mkl_aqueduct', aqueduct_stone)
 _add('niches', 'wall_stone@mkl_niches', niches)
 _add('chimney', 'wall_stone@mkl_chimney', chimney_brick)
 ut.textures.MAKERS.update(ut.MAKERS)

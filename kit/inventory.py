@@ -69,6 +69,17 @@ def _magazine(block):
     return block[block.index('Name', k) + 1].strip('"')
 
 
+# Names the game's own inventory files still use for things it no longer has.  Loading one is fatal
+# ("Item not found by name"), so it is swapped for a cartridge that exists.
+DEAD_NAMES = {'7.62x25мм (7.63мм маузер)': 'China Sport 7.62x25'}
+
+
+def _live_names(text):
+    for dead, live in DEAD_NAMES.items():
+        text = text.replace('"%s"' % dead, '"%s"' % live)
+    return text
+
+
 class Item:
     def __init__(self, tokens):
         self.tokens = tokens
@@ -80,7 +91,7 @@ class Item:
 class Stock:
     def __init__(self, game_dir):
         with zipfile.ZipFile(game_dir + '/Data/HardLife.zip') as z:
-            files = {n.upper(): z.read(n).decode('cp1251') for n in z.namelist()
+            files = {n.upper(): _live_names(z.read(n).decode('cp1251')) for n in z.namelist()
                      if n.upper().startswith('INVENTORYINI/') and n.upper().endswith('.INV')}
         self.files = files
         self.blocks = {}                                    # name: every copy of it in the game's files
@@ -163,6 +174,11 @@ class Stock:
     def build(self, worn, money=0, keep=None):
         """The bytes of one inventory file.  worn: {pocket or pin: item or [items]}.  keep: the items of an existing
         file's first list (as tokens of Item blocks) to put in the quest pocket beside ours."""
+        body = self.body(worn, keep)
+        return self.build_levels([[(body, money)]] * STAGES)
+
+    def body(self, worn, keep=None):
+        """The pockets of one list, as tokens; see build."""
         unknown = set(worn) - set(BODY_POCKETS) - set(BODY_PINS)
         if unknown:
             raise SystemExit('no such pocket on a body: %s' % sorted(unknown))
@@ -179,10 +195,19 @@ class Stock:
             body.append(str(number))
             if number in worn:
                 body += worn[number].tokens
+        return body
+
+    def build_levels(self, levels):
+        """An inventory file that changes with the game's level.  levels: for each of the 16 levels, the lists
+        [(body, money)] that a man may get; the game picks one of them by chance, each as likely as the next."""
+        if len(levels) != STAGES or not all(levels):
+            raise SystemExit('an inventory file needs at least one list for each of %d levels' % STAGES)
         out = ['NewFormatInventory']
-        for stage in range(1, STAGES + 1):
-            out += ['Stage', str(stage), 'Variants', '1', 'VARIANT', '"Variant 1"', '1'] + body
-            out += ['Money', str(money), 'END_VARIANT', 'EndStage']
+        for stage, variants in enumerate(levels, 1):
+            out += ['Stage', str(stage), 'Variants', str(len(variants))]
+            for k, (body, money) in enumerate(variants, 1):
+                out += ['VARIANT', '"Variant %d"' % k, '1'] + body + ['Money', str(money), 'END_VARIANT']
+            out.append('EndStage')
         return write(out)
 
     def kept_items(self, path):
